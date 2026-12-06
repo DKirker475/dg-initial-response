@@ -223,6 +223,23 @@ button,.btn{border-radius:4px;border-width:2px;font-weight:700}
 .ebar .epoi{background:#1f5aa6;color:#fff}
 .ebar a b{font-size:1.6rem}
 
+/* ===== Scan (camera OCR) ===== */
+.scanbtn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;margin-top:10px;padding:13px 14px;font-size:1.05rem;background:var(--plate);color:var(--plate-ink);border-color:var(--plate-ink)}
+.scanbtn svg{width:22px;height:22px;flex:none}
+.cam{position:relative;background:#000;border:3px solid var(--fg);border-radius:4px;overflow:hidden;aspect-ratio:4/3;max-height:60vh;width:100%}
+.cam video,.cam img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.cam .frame{position:absolute;left:10%;right:10%;top:27%;bottom:27%;border:3px solid var(--plate);border-radius:4px;box-shadow:0 0 0 999px rgba(0,0,0,.42)}
+.cam .frame::after{content:"Fit the UN number in here";position:absolute;left:0;right:0;top:-1.7rem;text-align:center;color:#fff;font:700 .8rem var(--f-body);letter-spacing:.06em;text-transform:uppercase;text-shadow:0 1px 3px #000}
+.cam .cstat{position:absolute;left:0;right:0;bottom:0;padding:8px 10px;background:rgba(0,0,0,.65);color:#fff;font:600 .9rem var(--f-body);text-align:center}
+.cam.idle .frame{display:none}
+.scanact{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.scanact .btn,.scanact button{flex:1 1 auto;text-align:center}
+.confirm{margin-top:14px;border:3px solid var(--plate);border-radius:4px;background:var(--surface);padding:12px 14px}
+.confirm h3{margin-bottom:6px}
+.confirm .unin{font:700 1.6rem var(--f-mono);letter-spacing:.08em;width:7.5rem;text-align:center;background:var(--plate);color:var(--plate-ink);border:3px solid var(--plate-ink);border-radius:3px;padding:4px 6px}
+.confirm .row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.confirm .alt{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}
+
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
 </style>
 
@@ -335,6 +352,7 @@ let lastQ='';
 try{ lastQ=sessionStorage.getItem('dg.q')||''; }catch(e){}
 function viewSearch(){
   V.innerHTML='<h2>Find a substance</h2><div class="search"><input id="q" type="search" inputmode="search" autocomplete="off" placeholder="UN number, name or guide number" aria-label="Search"></div>'+
+  '<a class="btn scanbtn" href="#scan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/><path d="M7 12h10"/></svg>Scan placard with camera</a>'+
   '<p class="hint">Type a 4-digit UN number (e.g. 1203), part of a name (e.g. chlorine), or a guide number (e.g. 128). TIH means Table 1 isolation distances apply.</p>'+
   '<div class="chips" id="ex"></div><div id="results"></div>';
   const ex=['1203','1017','chlorine','1005','lpg','diesel','lithium','128'];
@@ -567,17 +585,257 @@ function viewAbout(){
    '<li>Text was extracted automatically from the ERG PDF. A small number of bullets may be split or joined differently from the printed guide; spot-check guides before use.</li>'+
   '</ul></div>'+
   '<div class="card"><h3>Not included yet</h3><ul><li>Table 2 (water-reactive materials and the toxic gases they produce).</li><li>ERG sections on protective actions, BLEVE, IED safe stand-off, criminal or terrorist use of CBR agents, and the glossary.</li><li>Rail car and road trailer identification charts.</li><li>HB 76 content (needs a Standards Australia licence).</li></ul></div>'+
-  '<div class="card"><h3>Install on your phone</h3><p>Open the app\'s web address once with signal. iPhone: Safari, Share, <b>Add to Home Screen</b>. Android: Chrome menu, <b>Install app</b>. After that it opens from its icon and works with no signal. <span id="offline-state" class="muted"></span></p></div>'+
+  '<div class="card"><h3>Install on your phone</h3><p>Open the app\'s web address once with signal. iPhone: Safari, Share, <b>Add to Home Screen</b>. Android: Chrome menu, <b>Install app</b>. After that it opens from its icon and works with no signal. <span id="offline-state" class="muted"></span></p><p>The camera scanner reads UN numbers on the phone itself (Tesseract OCR, open source). Its files (about 7 MB) are saved the first time the app opens with signal. <span id="ocrstate" class="muted">'+ocrStateText()+'</span></p></div>'+
   '<div class="card"><h3>Emergency contacts</h3><p><b>000</b> Police, Fire, Ambulance (112 also works from mobiles; 106 for text/TTY).<br><b>13 11 26</b> Poisons Information Centre, 24 hours, Australia-wide.<br>Also call the 24-hour emergency number on the transport documents, the vehicle\'s Emergency Information Panel, or the SDS.</p></div>'+
   '</div>';
 }
+
+// ---------- scan (camera OCR, all on-device) ----------
+// Tesseract.js files live in ocr/ and are cached by the service worker, so scanning works offline.
+const OCR_CACHE='dg-ocr-v7';
+const SIMD_TEST=new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,10,1,8,0,65,0,253,15,253,98,11]);
+function ocrCoreFile(){ let s=false; try{ s=WebAssembly.validate(SIMD_TEST); }catch(e){} return s?'ocr/tesseract-core-simd-lstm.wasm.js':'ocr/tesseract-core-lstm.wasm.js'; }
+function ocrFiles(){ return ['ocr/tesseract.min.js','ocr/worker.min.js',ocrCoreFile(),'ocr/eng.traineddata.gz']; }
+const absURL=p=>new URL(p,location.href).href;
+let ocrReady=null; // null unknown, true saved offline, false not saved
+async function ocrCheckSaved(){
+  if(!('caches' in window)) return false;
+  try{ const c=await caches.open(OCR_CACHE); const r=await Promise.all(ocrFiles().map(f=>c.match(absURL(f)))); ocrReady=r.every(Boolean); }catch(e){ ocrReady=false; }
+  return ocrReady;
+}
+async function ocrPrefetch(){
+  if(!('caches' in window) || !navigator.onLine) return ocrCheckSaved();
+  try{
+    const c=await caches.open(OCR_CACHE);
+    for(const f of ocrFiles()){ const u=absURL(f); if(!(await c.match(u))){ const r=await fetch(u,{cache:'no-cache'}); if(r.ok) await c.put(u,r); } }
+  }catch(e){}
+  const ok=await ocrCheckSaved(); const el=$('ocrstate'); if(el) el.textContent=ocrStateText(); return ok;
+}
+function ocrStateText(){ return ocrReady?'Scanner saved on this device. Works with no signal.':ocrReady===false?'Scanner files (about 7 MB) download the first time you open the app with signal.':''; }
+window.dgOcrPrefetch=ocrPrefetch;
+
+let ocrWorker=null;
+function loadScript(src){ return new Promise((ok,bad)=>{ if(window.Tesseract) return ok(); const s=document.createElement('script'); s.src=src; s.onload=ok; s.onerror=()=>bad(new Error('Could not load '+src)); document.head.appendChild(s); }); }
+function getOcr(onStatus){
+  if(!ocrWorker){
+    ocrWorker=(async()=>{
+      await loadScript('ocr/tesseract.min.js');
+      const w=await Tesseract.createWorker('eng',1,{
+        workerPath:absURL('ocr/worker.min.js'), corePath:absURL(ocrCoreFile()), langPath:absURL('ocr'),
+        workerBlobURL:false, cacheMethod:'none', gzip:true,
+        logger:m=>{ if(onStatus && m.status && m.status!=='recognizing text') onStatus('Starting scanner: '+m.status+(m.progress?' '+Math.round(m.progress*100)+'%':'')); }
+      });
+      await w.setParameters({tessedit_char_whitelist:'0123456789', user_defined_dpi:'300'});
+      return w;
+    })();
+    ocrWorker.catch(()=>{ ocrWorker=null; });
+  }
+  return ocrWorker;
+}
+const KNOWN_UN=()=>{ const s=new Set(); IDX.forEach(e=>{ if(e.un) s.add(e.un); }); return s; };
+
+// Crop the guide box out of the source and threshold it so digit pixels are 1 (invert: light digits on dark).
+// crop = [x,y,w,h] in source pixels, or null for the whole image.
+function binarise(src, sw, sh, crop, invert){
+  const [sx,sy,cw,ch]=crop||[0,0,sw,sh];
+  const scale=Math.min(2, 900/cw);
+  const W=Math.max(1,Math.round(cw*scale)), H=Math.max(1,Math.round(ch*scale));
+  const cv=document.createElement('canvas'); cv.width=W; cv.height=H;
+  const ctx=cv.getContext('2d',{willReadFrequently:true});
+  ctx.drawImage(src,sx,sy,cw,ch,0,0,W,H);
+  const d=ctx.getImageData(0,0,W,H).data, n=W*H, g=new Uint8Array(n);
+  for(let i=0,j=0;j<n;i+=4,j++) g[j]=(d[i]*0.299+d[i+1]*0.587+d[i+2]*0.114)|0;
+  // adaptive threshold: compare each pixel with the mean of its neighbourhood (integral image),
+  // so black digits on an orange panel separate cleanly whatever the lighting or background
+  const I=new Float64Array((W+1)*(H+1));
+  for(let y=0;y<H;y++){ let row=0; for(let x=0;x<W;x++){ row+=g[y*W+x]; I[(y+1)*(W+1)+x+1]=I[y*(W+1)+x+1]+row; } }
+  const r=Math.max(8,Math.round(Math.min(W,H)/8)), C=12, bin=new Uint8Array(n);
+  for(let y=0;y<H;y++){ const ya=Math.max(0,y-r), yb=Math.min(H,y+r+1);
+    for(let x=0;x<W;x++){ const xa=Math.max(0,x-r), xb=Math.min(W,x+r+1);
+      const m=(I[yb*(W+1)+xb]-I[ya*(W+1)+xb]-I[yb*(W+1)+xa]+I[ya*(W+1)+xa])/((yb-ya)*(xb-xa));
+      const v=g[y*W+x]; bin[y*W+x]= invert ? (v>m+C?1:0) : (v<m-C?1:0); } }
+  return {bin,W,H};
+}
+// Find digit-sized blobs (drops panel borders and specks), group them into text lines,
+// and render each line small and clean on white: Tesseract reads that far better than the raw panel.
+function digitLines(bm){
+  const {bin,W,H}=bm, lab=new Int32Array(W*H), comps=[], stack=[];
+  let next=0;
+  for(let p0=0;p0<W*H;p0++){
+    if(!bin[p0]||lab[p0]) continue;
+    next++; lab[p0]=next; stack.push(p0);
+    let x0=W,y0=H,x1=0,y1=0,cnt=0;
+    while(stack.length){
+      const p=stack.pop(), x=p%W, y=(p/W)|0; cnt++;
+      if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y;
+      if(x>0&&bin[p-1]&&!lab[p-1]){lab[p-1]=next;stack.push(p-1);}
+      if(x<W-1&&bin[p+1]&&!lab[p+1]){lab[p+1]=next;stack.push(p+1);}
+      if(y>0&&bin[p-W]&&!lab[p-W]){lab[p-W]=next;stack.push(p-W);}
+      if(y<H-1&&bin[p+W]&&!lab[p+W]){lab[p+W]=next;stack.push(p+W);}
+    }
+    const w=x1-x0+1,h=y1-y0+1;
+    if(h>=H*0.025 && h<=H*0.75 && h>=10 && w<=h*1.3 && w>=h*0.08 && cnt/(w*h)>0.12 && cnt/(w*h)<0.92 && x0>0 && y0>0 && x1<W-1 && y1<H-1)
+      comps.push({id:next,x0,y0,x1,y1,w,h,cy:(y0+y1)/2});
+  }
+  comps.sort((a,b)=>a.cy-b.cy);
+  const lines=[];
+  for(const c of comps){
+    const L=lines.find(l=>Math.abs(l.cy-c.cy)<l.h*0.4 && c.h/l.h<1.5 && l.h/c.h<1.5);
+    if(L){ L.c.push(c); L.cy=(L.cy*(L.c.length-1)+c.cy)/L.c.length; } else lines.push({cy:c.cy,h:c.h,c:[c]});
+  }
+  const out=[];
+  for(const L of lines){
+    if(L.c.length<3||L.c.length>8) continue; // a UN number is 4 characters
+    L.c.sort((a,b)=>a.x0-b.x0);
+    const ids=new Set(L.c.map(c=>c.id));
+    const x0=Math.min(...L.c.map(c=>c.x0)), x1=Math.max(...L.c.map(c=>c.x1)), y0=Math.min(...L.c.map(c=>c.y0)), y1=Math.max(...L.c.map(c=>c.y1));
+    const h=y1-y0+1, k=48/h, pad=24;
+    const cw=x1-x0+1, cv=document.createElement('canvas'); cv.width=Math.round(cw*k)+pad*2; cv.height=48+pad*2;
+    const src=document.createElement('canvas'); src.width=cw; src.height=h;
+    const sctx=src.getContext('2d'), im=sctx.createImageData(cw,h), d=im.data;
+    for(let y=0;y<h;y++) for(let x=0;x<cw;x++){ const p=(y0+y)*W+(x0+x), o=(y*cw+x)*4, v=ids.has(lab[p])?0:255; d[o]=d[o+1]=d[o+2]=v; d[o+3]=255; }
+    sctx.putImageData(im,0,0);
+    const ctx=cv.getContext('2d'); ctx.fillStyle='#fff'; ctx.fillRect(0,0,cv.width,cv.height);
+    ctx.imageSmoothingEnabled=true; ctx.drawImage(src,pad,pad,cv.width-pad*2,48);
+    out.push(cv);
+  }
+  return out;
+}
+async function readUN(w, src, sw, sh, crop){
+  const known=KNOWN_UN(), found=[], texts=[];
+  const lines=digitLines(binarise(src,sw,sh,crop,false)).concat(digitLines(binarise(src,sw,sh,crop,true)));
+  await w.setParameters({tessedit_pageseg_mode:'7'});
+  for(const cv of lines){
+    const r=await w.recognize(cv); const t=((r.data&&r.data.text)||'').replace(/\s+/g,''); texts.push(t);
+    if(/^\d{4}$/.test(t) && known.has(t)) found.push(t);
+  }
+  return {found,texts};
+}
+function viewScan(){
+  V.innerHTML='<h2>Scan placard</h2>'+
+  '<p class="hint" style="margin-top:0">Point the camera at the orange panel or Emergency Information Panel and fit the UN number in the box. Reading happens on this phone; nothing is sent anywhere. <b>Always check the number against the placard before acting on it.</b></p>'+
+  '<div class="cam idle" id="cam"><video id="vid" playsinline muted autoplay></video><img id="still" alt="" hidden><div class="frame"></div><div class="cstat" id="cstat">Starting camera…</div></div>'+
+  '<div class="scanact"><button id="torch" hidden>Torch on</button><label class="btn" for="photo">Use a photo</label><input id="photo" type="file" accept="image/*" capture="environment" hidden><button id="again" hidden class="pri">Scan again</button></div>'+
+  '<div id="scanres"></div>'+
+  '<div class="card" style="margin-top:14px"><h3>Or type the UN number</h3><div class="search"><input id="uninput" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="4-digit UN number" aria-label="UN number"></div><div id="typeres" style="margin-top:10px"></div></div>'+
+  '<p class="small muted" id="ocrstate">'+ocrStateText()+'</p>';
+  const cam=$('cam'), vid=$('vid'), still=$('still'), cstat=$('cstat'), res=$('scanres');
+  let stream=null, track=null, alive=true, busy=false, timer=null, seen={}, torchOn=false;
+  const status=t=>{ cstat.textContent=t; cstat.hidden=!t; };
+  $('uninput').oninput=ev=>{ const v=ev.target.value.replace(/\D/g,'').slice(0,4); ev.target.value=v; $('typeres').innerHTML=v.length===4?matchList(v):''; };
+  ocrCheckSaved().then(()=>{ const el=$('ocrstate'); if(el) el.textContent=ocrStateText(); });
+
+  function matchList(un){
+    const items=IDX.filter(e=>e.un===un);
+    return items.length?'<div class="list">'+items.map(resRow).join('')+'</div>':'<div class="list"><div class="empty">UN '+esc(un)+' is not in the ERG 2024 index. Check the number on the placard.</div></div>';
+  }
+  function showConfirm(un, others, fromPhoto){
+    res.innerHTML='<div class="confirm" role="alert"><h3>Check this matches the placard</h3>'+
+      '<div class="row"><label class="small muted" for="unread">Read as</label><input class="unin" id="unread" inputmode="numeric" pattern="[0-9]*" maxlength="4" value="'+esc(un)+'" aria-label="UN number read from the placard, edit if wrong"><span class="small muted">Edit the number if it is wrong.</span></div>'+
+      (others.length?'<div class="small muted">Also seen:</div><div class="alt">'+others.map(o=>'<button class="chip" data-un="'+esc(o)+'">'+esc(o)+'</button>').join('')+'</div>':'')+
+      '<div id="unmatch">'+matchList(un)+'</div><p class="small muted" style="margin:8px 0 0">Tap the substance to open its guide.</p></div>';
+    const inp=$('unread');
+    inp.oninput=()=>{ const v=inp.value.replace(/\D/g,'').slice(0,4); inp.value=v; $('unmatch').innerHTML=v.length===4?matchList(v):'<div class="list"><div class="empty">Enter all 4 digits.</div></div>'; };
+    res.querySelectorAll('[data-un]').forEach(b=>b.onclick=()=>{ inp.value=b.dataset.un; inp.oninput(); });
+    $('again').hidden=false;
+    setTimeout(()=>res.scrollIntoView({behavior:'smooth',block:'center'}),50);
+    if(navigator.vibrate) try{ navigator.vibrate(80); }catch(e){}
+  }
+  function noRead(msg){ res.innerHTML='<div class="confirm"><h3>No UN number read</h3><p style="margin:0">'+esc(msg)+'</p></div>'; $('again').hidden=false; }
+
+  async function startCam(){
+    still.hidden=true; vid.hidden=false; res.innerHTML=''; $('again').hidden=true; seen={};
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){ cam.classList.add('idle'); status('Camera not available here. Use a photo or type the number.'); return; }
+    try{
+      stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false});
+    }catch(e){ cam.classList.add('idle'); status(e&&e.name==='NotAllowedError'?'Camera permission was refused. Allow it in settings, use a photo, or type the number.':'Could not open the camera. Use a photo or type the number.'); return; }
+    if(!alive){ stopCam(); return; }
+    vid.srcObject=stream; track=stream.getVideoTracks()[0];
+    try{ await vid.play(); }catch(e){}
+    cam.classList.remove('idle');
+    try{ const cap=track.getCapabilities&&track.getCapabilities(); if(cap&&cap.torch){ $('torch').hidden=false; } }catch(e){}
+    status('Loading scanner…');
+    try{ await getOcr(status); }catch(e){ status('Scanner could not load. Open the app once with signal so it can save the scanner, or type the number.'); return; }
+    status('Looking for a UN number…');
+    loop();
+  }
+  function stopCam(){
+    clearTimeout(timer); timer=null;
+    if(stream){ stream.getTracks().forEach(t=>t.stop()); stream=null; track=null; }
+    vid.srcObject=null; $('torch').hidden=true; torchOn=false; $('torch').textContent='Torch on';
+  }
+  function frameCrop(){
+    // map the on-screen box (10%..90% x, 27%..73% y of the view) back to video pixels
+    const vw=vid.videoWidth, vh=vid.videoHeight, bw=cam.clientWidth, bh=cam.clientHeight;
+    const k=Math.max(bw/vw,bh/vh), ox=(vw*k-bw)/2, oy=(vh*k-bh)/2;
+    const x=(bw*0.10+ox)/k, y=(bh*0.27+oy)/k, w=bw*0.80/k, h=bh*0.46/k;
+    // allow a little slack around the box
+    const sx=Math.max(0,x-w*0.05), sy=Math.max(0,y-h*0.1);
+    return [sx,sy,Math.min(vw-sx,w*1.1),Math.min(vh-sy,h*1.2)];
+  }
+  async function loop(){
+    if(!alive||!stream) return;
+    if(!busy && vid.videoWidth){
+      busy=true;
+      try{
+        const w=await getOcr();
+        const r=await readUN(w,vid,vid.videoWidth,vid.videoHeight,frameCrop());
+        r.found.forEach(u=>{ seen[u]=(seen[u]||0)+1; });
+        const ranked=Object.keys(seen).sort((a,b)=>seen[b]-seen[a]);
+        // need the same number in two frames before showing it
+        if(ranked.length && seen[ranked[0]]>=2){
+          // freeze the frame the number was read from
+          const c=document.createElement('canvas'); c.width=vid.videoWidth; c.height=vid.videoHeight; c.getContext('2d').drawImage(vid,0,0);
+          still.src=c.toDataURL('image/jpeg',0.8); still.hidden=false; vid.hidden=true;
+          stopCam(); status(''); cam.classList.add('idle');
+          showConfirm(ranked[0], ranked.slice(1,4)); busy=false; return;
+        }
+        status(ranked.length?'Reading… hold steady':'Looking for a UN number…');
+      }catch(e){ status('Scanner error. Try again, use a photo or type the number.'); }
+      busy=false;
+    }
+    timer=setTimeout(loop,250);
+  }
+  async function fromPhoto(file){
+    stopCam(); res.innerHTML=''; cam.classList.add('idle');
+    const url=URL.createObjectURL(file); still.src=url; still.hidden=false; vid.hidden=true;
+    status('Reading photo…');
+    try{
+      await new Promise((ok,bad)=>{ if(still.complete&&still.naturalWidth) ok(); else { still.onload=ok; still.onerror=bad; } });
+      const w=await getOcr(status);
+      const seenP={};
+      const iw=still.naturalWidth, ih=still.naturalHeight;
+      // whole photo first, then the centre, then halves (helps when the panel is small in the shot)
+      const crops=[null,[iw*0.15,ih*0.15,iw*0.7,ih*0.7],[0,0,iw,ih*0.6],[0,ih*0.4,iw,ih*0.6]];
+      for(const c of crops){
+        const r=await readUN(w,still,iw,ih,c);
+        r.found.forEach(u=>{ seenP[u]=(seenP[u]||0)+1; });
+        if(Object.keys(seenP).length) break;
+      }
+      const ranked=Object.keys(seenP).sort((a,b)=>seenP[b]-seenP[a]);
+      status('');
+      if(ranked.length) showConfirm(ranked[0],ranked.slice(1,4),true);
+      else noRead('Try a closer, straighter photo of the orange panel in good light, or type the number below.');
+    }catch(e){ status(''); noRead('The scanner could not read this photo. Type the number below.'); }
+  }
+  $('photo').onchange=ev=>{ const f=ev.target.files&&ev.target.files[0]; if(f) fromPhoto(f); ev.target.value=''; };
+  $('again').onclick=()=>startCam();
+  $('torch').onclick=async()=>{ if(!track) return; torchOn=!torchOn; try{ await track.applyConstraints({advanced:[{torch:torchOn}]}); }catch(e){ torchOn=false; } $('torch').textContent=torchOn?'Torch off':'Torch on'; };
+  const onVis=()=>{ if(document.hidden && stream){ stopCam(); cam.classList.add('idle'); status('Camera paused.'); $('again').hidden=false; } };
+  document.addEventListener('visibilitychange',onVis);
+  viewCleanup=()=>{ alive=false; stopCam(); document.removeEventListener('visibilitychange',onVis); };
+  startCam();
+}
+let viewCleanup=null;
 
 // ---------- router ----------
 const V=$('view');
 function route(){
   const h=(location.hash||'#search').slice(1);
   let tab='search', m;
-  if(h==='placards'){ tab='placards'; viewPlacards(); }
+  if(viewCleanup){ try{ viewCleanup(); }catch(e){} viewCleanup=null; }
+  if(h==='scan'){ viewScan(); }
+  else if(h==='placards'){ tab='placards'; viewPlacards(); }
   else if(h==='guides'){ tab='guides'; viewGuides(); }
   else if(h==='firstaid'){ tab='guides'; viewFA(); }
   else if(h==='data'){ tab='data'; viewData(); }
@@ -590,6 +848,7 @@ function route(){
 }
 window.addEventListener('hashchange',route);
 route();
+ocrCheckSaved().then(()=>{ const el=$('ocrstate'); if(el) el.textContent=ocrStateText(); });
 })();
 </script>
 
@@ -597,6 +856,7 @@ route();
 if('serviceWorker' in navigator && (location.protocol==='https:'||location.hostname==='localhost')){
   navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{
     const el=document.getElementById('offline-state'); if(el) el.textContent='Offline copy saved on this device.';
+    if(window.dgOcrPrefetch) window.dgOcrPrefetch();
   }).catch(()=>{});
 }
 function dgOff(){ setTimeout(()=>{ if(navigator.serviceWorker&&navigator.serviceWorker.controller){const el=document.getElementById('offline-state'); if(el) el.textContent='Offline copy saved on this device.';}},50); }
