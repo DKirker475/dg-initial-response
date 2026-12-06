@@ -611,7 +611,7 @@ async function ocrPrefetch(){
   }catch(e){}
   const ok=await ocrCheckSaved(); const el=$('ocrstate'); if(el) el.textContent=ocrStateText(); return ok;
 }
-function ocrStateText(){ return ocrReady?'Scanner saved on this device. Works with no signal.':ocrReady===false?'Scanner files (about 7 MB) download the first time you open the app with signal.':''; }
+function ocrStateText(){ return window.DG_EMBED?'':ocrReady?'Scanner saved on this device. Works with no signal.':ocrReady===false?'Scanner files (about 7 MB) download the first time you open the app with signal.':''; }
 window.dgOcrPrefetch=ocrPrefetch;
 
 let ocrWorker=null;
@@ -748,7 +748,7 @@ function viewScan(){
     if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){ cam.classList.add('idle'); status('Camera not available here. Use a photo or type the number.'); return; }
     try{
       stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false});
-    }catch(e){ cam.classList.add('idle'); status(e&&e.name==='NotAllowedError'?'Camera permission was refused. Allow it in settings, use a photo, or type the number.':'Could not open the camera. Use a photo or type the number.'); return; }
+    }catch(e){ cam.classList.add('idle'); status(window.DG_EMBED?'Live camera only works in the installed app. Use a photo or type the number.':e&&e.name==='NotAllowedError'?'Camera permission was refused. Allow it in settings, use a photo, or type the number.':'Could not open the camera. Use a photo or type the number.'); return; }
     if(!alive){ stopCam(); return; }
     vid.srcObject=stream; track=stream.getVideoTracks()[0];
     try{ await vid.play(); }catch(e){}
