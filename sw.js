@@ -1,5 +1,5 @@
 // DG Initial Response service worker. Version changes whenever index.html changes.
-const CACHE='dg-42cf62da01';
+const CACHE='dg-a59b8a2f65';
 // Scanner (Tesseract OCR) files live in their own cache so app updates don't re-download ~7 MB.
 const OCR_CACHE='dg-ocr-v7';
 const CORE=['./','index.html','manifest.webmanifest','icons/icon-192.png','icons/icon-512.png','icons/icon-maskable-512.png','icons/apple-touch-icon.png','icons/favicon-32.png'];
