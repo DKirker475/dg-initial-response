@@ -240,6 +240,19 @@ button,.btn{border-radius:4px;border-width:2px;font-weight:700}
 .confirm .row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
 .confirm .alt{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}
 
+/* ===== Hazchem ===== */
+.hz{border:3px solid var(--fg);border-radius:4px;background:var(--surface);overflow:hidden}
+.hzhd{display:flex;align-items:center;gap:14px;padding:10px 14px;background:var(--panel);color:var(--panel-fg);font:700 1rem var(--f-display);text-transform:uppercase;letter-spacing:.04em}
+.hzhd .small{color:#bdb8ae;font:600 .72rem var(--f-body);letter-spacing:.08em}
+.hzcode{background:#fff;color:#111;border:3px solid #111;border-radius:3px;font:700 1.7rem var(--f-mono);padding:2px 10px;letter-spacing:.06em}
+.hzbd{padding:6px 14px 12px}
+.hzr{display:grid;grid-template-columns:2.2rem 1fr;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.hzr:first-child{border-top:0}
+.hzk{font:700 1.2rem var(--f-mono);text-align:center;background:var(--sunk);border-radius:3px;align-self:start;padding:2px 0}
+.hzlink{display:block;margin-top:14px}
+.confirm .hzrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0 8px}
+.confirm .hzin{font:700 1.4rem var(--f-mono);letter-spacing:.08em;width:7.5rem;text-align:center;background:#fff;color:#111;border:3px solid #111;border-radius:3px;padding:4px 6px;text-transform:uppercase}
+
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
 </style>
 
@@ -353,9 +366,9 @@ try{ lastQ=sessionStorage.getItem('dg.q')||''; }catch(e){}
 function viewSearch(){
   V.innerHTML='<h2>Find a substance</h2><div class="search"><input id="q" type="search" inputmode="search" autocomplete="off" placeholder="UN number, name or guide number" aria-label="Search"></div>'+
   '<a class="btn scanbtn" href="#scan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/><path d="M7 12h10"/></svg>Scan placard with camera</a>'+
-  '<p class="hint">Type a 4-digit UN number (e.g. 1203), part of a name (e.g. chlorine), or a guide number (e.g. 128). TIH means Table 1 isolation distances apply.</p>'+
+  '<p class="hint">Type a 4-digit UN number (e.g. 1203), part of a name (e.g. chlorine), a guide number (e.g. 128) or a Hazchem code (e.g. 3YE). TIH means Table 1 isolation distances apply.</p>'+
   '<div class="chips" id="ex"></div><div id="results"></div>';
-  const ex=['1203','1017','chlorine','1005','lpg','diesel','lithium','128'];
+  const ex=['1203','1017','chlorine','1005','lpg','diesel','lithium','128','3YE'];
   $('ex').innerHTML=ex.map(x=>'<button class="chip" data-q="'+x+'">'+x+'</button>').join('');
   $('ex').onclick=ev=>{const b=ev.target.closest('[data-q]'); if(b){ $('q').value=b.dataset.q; run(); $('q').focus(); }};
   const q=$('q'); q.value=lastQ; q.oninput=run; run();
@@ -364,6 +377,8 @@ function viewSearch(){
     lastQ=q.value; try{ sessionStorage.setItem('dg.q',lastQ); }catch(e){}
     const r=search(q.value); const out=$('results');
     if(r.mode==='none'){ out.innerHTML=''; return; }
+    const hzq=parseHazchem(q.value);
+    if(hzq){ out.innerHTML=hazchemHTML(hzq)+'<p class="small muted">Hazchem codes are not linked to ERG guides. Search the UN number for the guide.</p>'; return; }
     let head='';
     if(r.mode==='guide'){
       const G=D.g[r.g];
@@ -455,6 +470,7 @@ function viewGuide(g, ent){
 function viewPlacards(sel){
   let h='<h2>Placard lookup</h2><p class="hint" style="margin-top:0">Use this only when you cannot get the UN number or name. Tap the placard you can see. If several placards point to different guides, start with the most conservative one.</p><div class="pgrid">'+
   PLAC.map((p,i)=>'<button class="plac" data-i="'+i+'" aria-pressed="'+(sel===i)+'"><span class="dia'+(p.w?' w':'')+(p.c?' c':'')+'" style="background:'+p.bg+'"><span>'+(p.k==='?'?'?':p.k)+'</span></span>'+esc(p.lab)+'</button>').join('')+'</div><div id="pd"></div>';
+  h+='<a class="btn hzlink" href="#hazchem">Decode a Hazchem code (for example 3YE)</a>';
   V.innerHTML=h;
   V.querySelector('.pgrid').onclick=ev=>{const b=ev.target.closest('.plac'); if(b) showP(+b.dataset.i);};
   if(sel!=null) showP(sel);
@@ -590,6 +606,51 @@ function viewAbout(){
   '</div>';
 }
 
+// ---------- Hazchem (Emergency Action Code) ----------
+// Australian scheme as set out in the ADG Code (Appendix C) and ANZ-ERG. Wording is our own summary.
+const HZ_NUM={
+  '1':['Coarse water spray',''],
+  '2':['Fine water spray',''],
+  '3':['Normal foam','Protein-based foam that is not alcohol resistant.'],
+  '4':['Dry agent','Water must not be allowed to come into contact with the substance.']
+};
+const HZ_LET={ // [violent reaction possible, liquid-tight chemical suit, contain run-off]
+  P:[1,1,0], R:[0,1,0], S:[1,0,0], T:[0,0,0], W:[1,1,1], X:[0,1,1], Y:[1,0,1], Z:[0,0,1]
+};
+const HZ_RE=/^\s*(?:hazchem\s*)?([•·*.]?)\s*([1-4])\s*\[?\s*([PRSTWXYZ])\s*\]?\s*(E?)\s*$/i;
+function parseHazchem(s){
+  const m=HZ_RE.exec(String(s||'')); if(!m) return null;
+  return {ar:!!m[1], num:m[2], let:m[3].toUpperCase(), e:!!m[4], br:/\[/.test(s), code:(m[1]?'•':'')+m[2]+m[3].toUpperCase()+(m[4]?'E':'')};
+}
+function hazchemHTML(h){
+  const [v,suit,contain]=HZ_LET[h.let], n=HZ_NUM[h.num];
+  const row=(k,t,d)=>'<div class="hzr"><b class="hzk">'+k+'</b><div><b>'+t+'</b>'+(d?'<div class="small">'+d+'</div>':'')+'</div></div>';
+  let x='<div class="hz"><div class="hzhd"><span class="hzcode">'+esc(h.code)+'</span><span>Hazchem code<br><span class="small">Emergency Action Code</span></span></div><div class="hzbd">';
+  x+=row(h.num, n[0], h.ar?'Bullet (•): alcohol-resistant foam preferred'+(h.num==='2'?'; fine water spray if that is not available.':'; normal foam if that is not available.'):n[1]);
+  x+=row(h.let, suit?'Liquid-tight chemical protective clothing with breathing apparatus':'Normal firefighting clothing with breathing apparatus', 'Breathing apparatus with fire kit and boots'+(suit?', plus a liquid-tight chemical suit.':'.'));
+  x+=row(h.let, v?'Can react violently or explosively':'No violent reaction indicated', '');
+  x+=row(h.let, contain?'Contain':'Dilute', contain?'Stop spillage and decontamination run-off entering drains and watercourses.':'Run-off may be washed to drains with large amounts of water, taking care to avoid polluting watercourses.');
+  x+= h.e ? row('E','Public safety hazard beyond the incident','Warn people to stay indoors with doors and windows closed. Evacuation may need to be considered: consult Incident Control, Police and product specialists.')
+          : row('–','No E','No public safety hazard beyond the incident area is indicated by the code.');
+  if(h.br) x+='<p class="small muted" style="margin:8px 0 0">Brackets or a white-on-black letter are from the older scheme (breathing apparatus for fire only). Current Australian codes don\'t use them: treat the letter as above.</p>';
+  x+='<p class="small muted" style="margin:8px 0 0">Summary of the Hazchem scheme in the ADG Code and ANZ-ERG. Check against the EIP, transport documents and your agency\'s procedures.</p></div></div>';
+  return x;
+}
+function viewHazchem(){
+  V.innerHTML='<h2>Hazchem code</h2><p class="hint" style="margin-top:0">Type the code from the Emergency Information Panel or transport documents, for example 3YE or 2X. Hazchem codes are not part of ERG, so they are not linked to guides here.</p>'+
+  '<div class="search"><input id="hzin" type="text" autocomplete="off" autocapitalize="characters" maxlength="8" placeholder="e.g. 3YE" aria-label="Hazchem code"></div><div id="hzout" style="margin-top:12px"></div>'+
+  '<div class="card" style="margin-top:14px"><h3>How the code works</h3><ul class="small" style="margin:0;padding-left:1.1rem">'+
+  '<li><b>Number</b>: firefighting medium. 1 coarse water spray, 2 fine water spray, 3 normal foam, 4 dry agent (no water). A bullet (•2, •3) means alcohol-resistant foam preferred.</li>'+
+  '<li><b>Letter</b>: P R S T W X Y Z set protection, violent reaction, and dilute or contain.</li>'+
+  '<li><b>P, R, W, X</b>: liquid-tight chemical suit with BA. <b>S, T, Y, Z</b>: firefighting clothing with BA.</li>'+
+  '<li><b>P, S, W, Y</b>: can react violently. <b>P, R, S, T</b>: dilute. <b>W, X, Y, Z</b>: contain.</li>'+
+  '<li><b>E</b>: public safety hazard; stay indoors, consider evacuation.</li></ul></div>';
+  const inp=$('hzin'), out=$('hzout');
+  const run=()=>{ const v=inp.value.trim(); if(!v){ out.innerHTML=''; return; } const h=parseHazchem(v); out.innerHTML=h?hazchemHTML(h):'<div class="list"><div class="empty">Not a Hazchem code. It is a number 1 to 4, a letter P R S T W X Y or Z, and sometimes E.</div></div>'; try{ sessionStorage.setItem('dg.hz',v); }catch(e){} };
+  try{ inp.value=sessionStorage.getItem('dg.hz')||''; }catch(e){}
+  inp.oninput=run; run();
+}
+
 // ---------- scan (camera OCR, all on-device) ----------
 // Tesseract.js files live in ocr/ and are cached by the service worker, so scanning works offline.
 const OCR_CACHE='dg-ocr-v7';
@@ -658,7 +719,7 @@ function binarise(src, sw, sh, crop, invert, maxW){
 }
 // Find digit-sized blobs (drops panel borders and specks), group them into text lines,
 // and render each line small and clean on white: Tesseract reads that far better than the raw panel.
-function digitLines(bm){
+function digitLines(bm, minG, maxG){
   const {bin,W,H}=bm, lab=new Int32Array(W*H), comps=[], stack=[];
   let next=0;
   for(let p0=0;p0<W*H;p0++){
@@ -697,7 +758,7 @@ function digitLines(bm){
   const out=[];
   for(const L of groups){
     const glyphs=L.c.reduce((a,c)=>a+c.n,0);
-    if(glyphs<3||glyphs>8) continue; // a UN number is 4 characters
+    if(glyphs<(minG||3)||glyphs>(maxG||8)) continue; // a UN number is 4 characters
     L.c.sort((a,b)=>a.x0-b.x0);
     const ids=new Set(L.c.map(c=>c.id));
     const x0=Math.min(...L.c.map(c=>c.x0)), x1=Math.max(...L.c.map(c=>c.x1)), y0=Math.min(...L.c.map(c=>c.y0)), y1=Math.max(...L.c.map(c=>c.y1));
@@ -727,7 +788,23 @@ async function readUN(w, src, sw, sh, crop, maxW){
   }
   // biggest digits first: on an EIP or orange panel the UN number is the largest number
   found.sort((a,b)=>b.h-a.h);
-  return {found:found.map(f=>f.un),texts};
+  return {found:found.map(f=>f.un),texts,h:found.length?found[0].h:0};
+}
+// Hazchem code (e.g. 3YE): a short group of a digit 1-4 then a letter. Read separately from the UN number
+// with a letters whitelist, and only accepted if it looks like a Hazchem code and is about as big as the UN digits.
+async function readHazchem(w, src, sw, sh, crop, maxW, unH){
+  const best=[];
+  await w.setParameters({tessedit_pageseg_mode:'7', tessedit_char_whitelist:'1234PRSTWXYZE[]'});
+  try{
+    for(const cv of digitLines(binarise(src,sw,sh,crop,false,maxW),2,5)){
+      if(unH && cv.h<unH*0.5) continue;
+      const r=await w.recognize(cv); const t=((r.data&&r.data.text)||'').replace(/\s+/g,'');
+      const m=/^\[?([1-4])\[?([PRSTWXYZ])\]?(E?)$/.exec(t);
+      if(m) best.push({code:m[1]+m[2]+m[3],h:cv.h});
+    }
+  } finally { await w.setParameters({tessedit_char_whitelist:'0123456789'}); }
+  best.sort((a,b)=>b.h-a.h);
+  return best.length?best[0].code:'';
 }
 function viewScan(){
   V.innerHTML='<h2>Scan placard</h2>'+
@@ -738,7 +815,7 @@ function viewScan(){
   '<div class="card" style="margin-top:14px"><h3>Or type the UN number</h3><div class="search"><input id="uninput" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="4-digit UN number" aria-label="UN number"></div><div id="typeres" style="margin-top:10px"></div></div>'+
   '<p class="small muted" id="ocrstate">'+ocrStateText()+'</p>';
   const cam=$('cam'), vid=$('vid'), still=$('still'), cstat=$('cstat'), res=$('scanres');
-  let stream=null, track=null, alive=true, busy=false, timer=null, seen=new Map(), torchOn=false;
+  let stream=null, track=null, alive=true, busy=false, timer=null, lastH=0, seen=new Map(), torchOn=false;
   const status=t=>{ cstat.textContent=t; cstat.hidden=!t; };
   $('uninput').oninput=ev=>{ const v=ev.target.value.replace(/\D/g,'').slice(0,4); ev.target.value=v; $('typeres').innerHTML=v.length===4?matchList(v):''; };
   ocrCheckSaved().then(()=>{ const el=$('ocrstate'); if(el) el.textContent=ocrStateText(); });
@@ -747,14 +824,17 @@ function viewScan(){
     const items=IDX.filter(e=>e.un===un);
     return items.length?'<div class="list">'+items.map(resRow).join('')+'</div>':'<div class="list"><div class="empty">UN '+esc(un)+' is not in the ERG 2024 index. Check the number on the placard.</div></div>';
   }
-  function showConfirm(un, others, fromPhoto){
+  function showConfirm(un, others, hz){
     res.innerHTML='<div class="confirm" role="alert"><h3>Check this matches the placard</h3>'+
       '<div class="row"><label class="small muted" for="unread">Read as</label><input class="unin" id="unread" inputmode="numeric" pattern="[0-9]*" maxlength="4" value="'+esc(un)+'" aria-label="UN number read from the placard, edit if wrong"><span class="small muted">Edit the number if it is wrong.</span></div>'+
       (others.length?'<div class="small muted">Also seen:</div><div class="alt">'+others.map(o=>'<button class="chip" data-un="'+esc(o)+'">'+esc(o)+'</button>').join('')+'</div>':'')+
-      '<div id="unmatch">'+matchList(un)+'</div><p class="small muted" style="margin:8px 0 0">Tap the substance to open its guide.</p></div>';
+      '<div id="unmatch">'+matchList(un)+'</div><p class="small muted" style="margin:8px 0 0">Tap the substance to open its guide.</p>'+
+      '<div class="hzrow"><label class="small muted" for="hzread">Hazchem</label><input class="hzin" id="hzread" maxlength="6" autocomplete="off" autocapitalize="characters" value="'+esc(hz||'')+'" placeholder="–" aria-label="Hazchem code, edit or type if shown on the panel"><span class="small muted">'+(hz?'Read from the panel. Check it.':'None read. Type it if the panel shows one.')+'</span></div>'+
+      '<div id="hzdec"></div></div>';
     const inp=$('unread');
     inp.oninput=()=>{ const v=inp.value.replace(/\D/g,'').slice(0,4); inp.value=v; $('unmatch').innerHTML=v.length===4?matchList(v):'<div class="list"><div class="empty">Enter all 4 digits.</div></div>'; };
     res.querySelectorAll('[data-un]').forEach(b=>b.onclick=()=>{ inp.value=b.dataset.un; inp.oninput(); });
+    const hin=$('hzread'); hin.oninput=()=>{ const h=parseHazchem(hin.value); $('hzdec').innerHTML=h?hazchemHTML(h):(hin.value.trim()?'<p class="small muted">Not a Hazchem code yet: a number 1 to 4, a letter P R S T W X Y or Z, and sometimes E.</p>':''); }; hin.oninput();
     $('again').hidden=false;
     setTimeout(()=>res.scrollIntoView({behavior:'smooth',block:'center'}),50);
     if(navigator.vibrate) try{ navigator.vibrate(80); }catch(e){}
@@ -798,6 +878,7 @@ function viewScan(){
       try{
         const w=await getOcr();
         const r=await readUN(w,vid,vid.videoWidth,vid.videoHeight,frameCrop());
+        if(r.h) lastH=r.h;
         r.found.forEach((u,i)=>{ seen.set(u,(seen.get(u)||0)+(i===0?1:0.5)); }); // the biggest number in a frame counts most
         const ranked=[...seen.keys()].sort((a,b)=>seen.get(b)-seen.get(a)); // a Map keeps insertion order; object keys like '1863' would sort numerically
         // need the same number in two frames before showing it
@@ -805,8 +886,9 @@ function viewScan(){
           // freeze the frame the number was read from
           const c=document.createElement('canvas'); c.width=vid.videoWidth; c.height=vid.videoHeight; c.getContext('2d').drawImage(vid,0,0);
           still.src=c.toDataURL('image/jpeg',0.8); still.hidden=false; vid.hidden=true;
-          stopCam(); status(''); cam.classList.add('idle');
-          showConfirm(ranked[0], ranked.slice(1,4)); busy=false; return;
+          const crop=frameCrop(); stopCam(); cam.classList.add('idle'); status('Checking for a Hazchem code…');
+          let hz=''; try{ hz=await readHazchem(w,c,c.width,c.height,crop,1200,lastH); }catch(e){}
+          status(''); showConfirm(ranked[0], ranked.slice(1,4), hz); busy=false; return;
         }
         status(ranked.length?'Reading… hold steady':'Looking for a UN number…');
       }catch(e){ status('Scanner error. Try again, use a photo or type the number.'); }
@@ -821,18 +903,20 @@ function viewScan(){
     try{
       await new Promise((ok,bad)=>{ if(still.complete&&still.naturalWidth) ok(); else { still.onload=ok; still.onerror=bad; } });
       const w=await getOcr(status);
-      const seenP=new Map();
+      const seenP=new Map(); let usedCrop=null, unH=0;
       const iw=still.naturalWidth, ih=still.naturalHeight;
       // whole photo first, then the centre, then halves (helps when the panel is small in the shot)
       const crops=[null,[iw*0.15,ih*0.15,iw*0.7,ih*0.7],[0,0,iw,ih*0.6],[0,ih*0.4,iw,ih*0.6]];
       for(const c of crops){
         const r=await readUN(w,still,iw,ih,c,1600);
         r.found.forEach(u=>{ seenP.set(u,(seenP.get(u)||0)+1); });
-        if(seenP.size) break;
+        if(seenP.size){ usedCrop=c; unH=r.h; break; }
       }
       const ranked=[...seenP.keys()];
+      let hz='';
+      if(ranked.length){ status('Checking for a Hazchem code…'); try{ hz=await readHazchem(w,still,iw,ih,usedCrop,1600,unH); }catch(e){} }
       status('');
-      if(ranked.length) showConfirm(ranked[0],ranked.slice(1,4),true);
+      if(ranked.length) showConfirm(ranked[0],ranked.slice(1,4),hz);
       else noRead('Try a closer, straighter photo of the orange panel in good light, or type the number below.');
     }catch(e){ status(''); noRead('The scanner could not read this photo. Type the number below.'); }
   }
@@ -853,6 +937,7 @@ function route(){
   let tab='search', m;
   if(viewCleanup){ try{ viewCleanup(); }catch(e){} viewCleanup=null; }
   if(h==='scan'){ viewScan(); }
+  else if(h==='hazchem'){ tab='placards'; viewHazchem(); }
   else if(h==='placards'){ tab='placards'; viewPlacards(); }
   else if(h==='guides'){ tab='guides'; viewGuides(); }
   else if(h==='firstaid'){ tab='guides'; viewFA(); }
