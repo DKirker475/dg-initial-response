@@ -2,7 +2,7 @@
 
 An offline lookup app for dangerous goods initial emergency response, for Australian responders. It installs to a phone's home screen and works with no signal.
 
-Search by UN number, substance name, placard or guide number, or scan the UN number off an orange panel or Emergency Information Panel with the phone camera. Scanning runs on the phone (Tesseract OCR) and always asks you to confirm the number before showing the guide. Guide pages, Table 1 and Table 3 isolation distances are from the **Emergency Response Guidebook 2024** (ERG 2024: US DOT PHMSA, Transport Canada, SCT Mexico), with North American phone instructions replaced by Australian ones (000, Poisons Information Centre 13 11 26).
+Search by UN number, substance name, placard, guide number or Hazchem code, or scan the UN number off an orange panel or Emergency Information Panel with the phone camera. Scanning runs on the phone (Tesseract OCR) and always asks you to confirm the number before showing the guide. Guide pages, Table 1 and Table 3 isolation distances are from the **Emergency Response Guidebook 2024** (ERG 2024: US DOT PHMSA, Transport Canada, SCT Mexico), with North American phone instructions replaced by Australian ones (000, Poisons Information Centre 13 11 26).
 
 **Not yet verified for operational use.** This is a personal project. It is not endorsed by Fire and Rescue NSW or any agency. Always follow transport documents, the Emergency Information Panel, the SDS and your agency's procedures.
 
