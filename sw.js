@@ -1,8 +1,8 @@
-// DG Initial Response service worker. Version changes whenever index.html changes.
-const CACHE='dg-26dc7e8efd';
+// DG Initial Response service worker. Version changes whenever index.html or local/nsw.json changes.
+const CACHE='dg-e6e091e245';
 // Scanner (Tesseract OCR) files live in their own cache so app updates don't re-download ~7 MB.
 const OCR_CACHE='dg-ocr-v7';
-const CORE=['./','index.html','manifest.webmanifest','icons/icon-192.png','icons/icon-512.png','icons/icon-maskable-512.png','icons/apple-touch-icon.png','icons/favicon-32.png'];
+const CORE=['./','index.html','manifest.webmanifest','icons/icon-192.png','icons/icon-512.png','icons/icon-maskable-512.png','icons/apple-touch-icon.png','icons/favicon-32.png','local/nsw.json'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(CORE)).then(()=>self.skipWaiting()));});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE&&k!==OCR_CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
 self.addEventListener('fetch',e=>{
