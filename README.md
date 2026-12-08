@@ -7,7 +7,7 @@ Search by UN number, substance name, placard, guide number or Hazchem code, or s
 The **Incident** tab adds:
 
 - **On arrival**: the SISIACMR steps, summarised in our own words from Fire and Rescue NSW SOG 10.1 (2011), with tap-to-log time stamps, GPS location and notes. Copy the log to paste into a report. Stored only on the phone.
-- **Zones**: Hot Zone (30 m minimum start), ERG Table 1/3 or guide isolation distances and the downwind protective action zone drawn against the wind direction. Wind can be picked by hand or fetched from open-meteo.com when there is signal.
+- **Zones**: Hot Zone (30 m minimum start), ERG Table 1/3 or guide isolation distances and the downwind protective action zone drawn against the wind direction. Wind can be picked by hand or fetched from open-meteo.com when there is signal. A **satellite map** view (Leaflet 1.9.4 in `lib/leaflet`, BSD-2; NSW Imagery from NSW Spatial Services) lays the Hot, Warm and Cold zones (FRNSW SOG 10.1), optional Exclusion Zone, ERG distances, and a suggested decon point and ICP upwind over the site; drag the pin to centre it on the spill. Imagery needs signal; viewed tiles are cached for offline use.
 - **Local contacts**: finds the NSW council from GPS (offline, `local/nsw.json`) with after-hours numbers collected from council websites in December 2026, plus NSW statewide numbers and your own saved numbers. Boundaries: ABS LGA 2025 (CC BY 4.0), simplified.
 - **Table 2** water-reactive materials (ERG 2024) and **lithium battery / EV** guide pointers.
 
