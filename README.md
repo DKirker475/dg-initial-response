@@ -4,6 +4,13 @@ An offline lookup app for dangerous goods initial emergency response, for Austra
 
 Search by UN number, substance name, placard, guide number or Hazchem code, or scan the UN number off an orange panel or Emergency Information Panel with the phone camera. Scanning runs on the phone (Tesseract OCR) and always asks you to confirm the number before showing the guide. Guide pages, Table 1 and Table 3 isolation distances are from the **Emergency Response Guidebook 2024** (ERG 2024: US DOT PHMSA, Transport Canada, SCT Mexico), with North American phone instructions replaced by Australian ones (000, Poisons Information Centre 13 11 26).
 
+The **Incident** tab adds:
+
+- **On arrival**: the SISIACMR steps, summarised in our own words from Fire and Rescue NSW SOG 10.1 (2011), with tap-to-log time stamps, GPS location and notes. Copy the log to paste into a report. Stored only on the phone.
+- **Zones**: Hot Zone (30 m minimum start), ERG Table 1/3 or guide isolation distances and the downwind protective action zone drawn against the wind direction. Wind can be picked by hand or fetched from open-meteo.com when there is signal.
+- **Local contacts**: finds the NSW council from GPS (offline, `local/nsw.json`) with after-hours numbers collected from council websites in December 2026, plus NSW statewide numbers and your own saved numbers. Boundaries: ABS LGA 2025 (CC BY 4.0), simplified.
+- **Table 2** water-reactive materials (ERG 2024) and **lithium battery / EV** guide pointers.
+
 **Not yet verified for operational use.** This is a personal project. It is not endorsed by Fire and Rescue NSW or any agency. Always follow transport documents, the Emergency Information Panel, the SDS and your agency's procedures.
 
 No data leaves the device. Anything you add in the Data tab is stored only in your browser.
