@@ -289,6 +289,11 @@ textarea{width:100%;font:inherit;padding:8px;border:1px solid var(--line);border
 select{font:inherit;padding:8px;border:1px solid var(--line);border-radius:4px;background:var(--surface);color:var(--fg);width:100%;margin-top:3px}
 #zm{height:min(110vw,540px);border:2px solid var(--line);border-radius:4px;background:#333}
 .zpin{background:#fff;border:3px solid #111;border-radius:50%;box-shadow:0 0 0 2px #fff}
+.zmw{position:relative}
+.xhair{position:absolute;left:50%;top:50%;width:36px;height:36px;margin:-18px 0 0 -18px;pointer-events:none;z-index:500}
+.xhair:before,.xhair:after{content:'';position:absolute;background:#fff;box-shadow:0 0 0 1px #000}
+.xhair:before{left:17px;top:0;width:2px;height:36px}.xhair:after{top:17px;left:0;height:2px;width:36px}
+
 .zlab span{display:inline-block;transform:translate(-50%,-50%);color:#111;font:700 12px system-ui;padding:2px 6px;border-radius:3px;border:2px solid #111;white-space:nowrap}
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
 </style>
@@ -765,7 +770,7 @@ function viewArrive(){
 
 // ----- Zones (ERG distances + Hot Zone) -----
 let LF=null;
-function loadLeaflet(){ if(window.L) return Promise.resolve(); if(!LF) LF=new Promise((ok,bad)=>{ const c=document.createElement('link'); c.rel='stylesheet'; c.href='lib/leaflet/leaflet.css'; document.head.appendChild(c); const sc=document.createElement('script'); sc.src='lib/leaflet/leaflet.js'; sc.onload=ok; sc.onerror=()=>{ LF=null; sc.remove(); bad(new Error('load')); }; document.head.appendChild(sc); }); return LF; }
+function loadLeaflet(){ if(window.L) return Promise.resolve(); if(!LF) LF=new Promise((ok,bad)=>{ const c=document.createElement('link'); c.rel='stylesheet'; c.href='lib/leaflet/leaflet.css'; const cssReady=new Promise(r=>{ c.onload=r; c.onerror=r; }); document.head.appendChild(c); const sc=document.createElement('script'); sc.src='lib/leaflet/leaflet.js'; sc.onload=()=>cssReady.then(ok); sc.onerror=()=>{ LF=null; sc.remove(); bad(new Error('load')); }; document.head.appendChild(sc); }); return LF; }
 const DIRS=['N','NE','E','SE','S','SW','W','NW'];
 function parseKm(s){ const m=/([\d.]+)/.exec(s||''); return m?parseFloat(m[1])*1000:0; }
 function parseM(s){ const m=/([\d.]+)/.exec(s||''); return m?parseFloat(m[1]):0; }
@@ -787,7 +792,7 @@ function viewZones(){
    '<div class="small muted" style="margin:10px 0 4px">Wind blowing FROM</div><div class="compass">'+DIRS.map((d,i)=>'<button data-k="wind" data-v="'+(i*45)+'">'+d+'</button>').join('')+'</div>'+
    '<div class="actions"><button id="z_wx">Get wind (needs signal)</button><label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="z_dbl"> Catastrophic release (double)</label></div><div class="msg" id="z_msg"></div></div>'+
    '<div class="seg" id="z_vw" role="group" aria-label="View"><button data-vw="d">Diagram</button><button data-vw="m">Satellite map</button></div>'+
-   '<div id="z_mapwrap" hidden><div class="actions" style="margin:8px 0"><button class="pri" id="z_here">Use my GPS</button><a class="btn" id="z_gmaps" target="_blank" rel="noopener">Open in Maps</a></div><div id="zm"></div><div class="small muted" id="z_mmsg" style="margin-top:6px"></div></div>'+
+   '<div id="z_mapwrap" hidden><p class="small" style="margin:8px 0 0">Pan the map until the crosshair is on the spill, then tap <b>Set incident here</b>. Or tap the map, or drag the white pin.</p><div class="actions" style="margin:8px 0"><button class="pri" id="z_set">Set incident here</button><button id="z_here">Incident is where I am</button><a class="btn" id="z_gmaps" target="_blank" rel="noopener">Open in Maps</a></div><div class="zmw"><div id="zm"></div><div class="xhair" aria-hidden="true"></div></div><div class="small muted" id="z_mmsg" style="margin-top:6px"></div></div>'+
    '<div class="fig zfig" id="z_fig" style="margin-top:8px"><canvas id="zc"></canvas></div><div id="z_out"></div>';
   const save=()=>lsSet('dg.zones',st);
   const isNight=()=>st.night==null?autoNight:st.night;
@@ -833,7 +838,8 @@ function viewZones(){
     return out;
   }
   const fmD=m=>m>=1000?(m/1000).toFixed(m%1000?1:0)+' km':Math.round(m)+' m';
-  let map=null, lyr=null, lastR=null, fitKey='', gpsBusy=false;
+  let map=null, lyr=null, lastR=null, fitKey='', gpsBusy=false, meLyr=null, meLL=null;
+  const showMe=c=>{ meLL=[c.latitude,c.longitude]; if(!map) return; if(meLyr) map.removeLayer(meLyr); meLyr=L.layerGroup([L.circle(meLL,{radius:Math.min(c.accuracy||20,200),color:'#2b7cff',weight:1,fillOpacity:.12,interactive:false}),L.circleMarker(meLL,{radius:7,color:'#fff',weight:2,fillColor:'#2b7cff',fillOpacity:1}).bindTooltip('You')]).addTo(map); };
   async function drawMap(r){
     const msg=$('z_mmsg');
     try{ await loadLeaflet(); }catch(e){ msg.textContent='Map not saved on this phone yet. Open the app once with signal.'; return; }
@@ -853,17 +859,18 @@ function viewZones(){
         tl.on('tileerror',()=>{ bad++; if(n==='NSW Imagery' && !switched && ok===0 && bad>=4){ switched=true; map.removeLayer(tl); bases['World imagery (Esri)'].addTo(map); $('z_mmsg').textContent='NSW Imagery did not load, so the map switched to world imagery. Use the layer button (top right) to change.'; } });
       });
       map.on('baselayerchange',e=>{ st.base=e.name; save(); });
-      lyr=L.layerGroup().addTo(map);
+      setTimeout(()=>map&&map.invalidateSize(),200);
+      lyr=L.layerGroup().addTo(map); if(meLL) showMe({latitude:meLL[0],longitude:meLL[1],accuracy:20});
       map.on('click',e=>{ st.loc=[+e.latlng.lat.toFixed(6),+e.latlng.lng.toFixed(6)]; save(); drawMap(lastR); });
     }
     lyr.clearLayers();
     if(!st.loc){
       if(gpsBusy) return; gpsBusy=true; msg.textContent='Getting GPS…';
-      try{ const c=await getPos(); st.loc=[+c.latitude.toFixed(6),+c.longitude.toFixed(6)]; }
+      try{ const c=await getPos(); showMe(c); st.loc=[+c.latitude.toFixed(6),+c.longitude.toFixed(6)]; }
       catch(e){ const cc=map.getCenter(); st.loc=[+cc.lat.toFixed(6),+cc.lng.toFixed(6)]; map.setZoom(15); }
       gpsBusy=false; save();
     }
-    msg.textContent='Spill at '+st.loc[0].toFixed(5)+', '+st.loc[1].toFixed(5)+'. Drag the white pin, or tap the map, to centre the zones on the spill.'+(st.wind==null?' Pick the wind to place the decon point and ICP upwind.':'');
+    msg.textContent='Incident at '+st.loc[0].toFixed(5)+', '+st.loc[1].toFixed(5)+(meLL?' · '+fmD(map.distance(meLL,st.loc))+' from you':'')+'.'+(st.wind==null?' Pick the wind to place the decon point and ICP upwind.':'');
     $('z_gmaps').href='https://www.google.com/maps/search/?api=1&query='+st.loc.join(',');
     const la=st.loc[0], k=111320, kx=k*Math.cos(la*Math.PI/180), off=(e,n)=>[la+n/k, st.loc[1]+e/kx];
     const warm=Math.max(st.warm,st.hot);
@@ -882,13 +889,14 @@ function viewZones(){
     }
     const zl=(t,d,c)=>L.marker(off(0,d),{icon:L.divIcon({className:'zlab',html:'<span style="background:'+c+'">'+t+'</span>',iconSize:null}),keyboard:false,interactive:false}).addTo(lyr);
     zl('HOT',st.hot,'#ff6b6b'); if(warm>st.hot) zl('WARM',warm,'#ffd400'); zl('COLD',warm+Math.max(15,warm*0.35),'#cfd8e3'); if(st.excl) zl('EXCLUSION',st.excl,'#ffffff');
-    L.marker(st.loc,{draggable:true,keyboard:false,icon:L.divIcon({className:'zpin',iconSize:[20,20]})}).addTo(lyr).on('dragend',e=>{ const p=e.target.getLatLng(); st.loc=[+p.lat.toFixed(6),+p.lng.toFixed(6)]; save(); drawMap(lastR); });
-    const key=st.loc.join()+'|'+r.iso+'|'+r.paz+'|'+st.wind+'|'+st.hot+'|'+warm;
+    L.marker(st.loc,{draggable:true,keyboard:false,icon:L.divIcon({className:'zpin',iconSize:[26,26]})}).addTo(lyr).on('dragend',e=>{ const p=e.target.getLatLng(); st.loc=[+p.lat.toFixed(6),+p.lng.toFixed(6)]; save(); drawMap(lastR); });
+    const key=(fitKey?'':st.loc.join())+'|'+r.iso+'|'+r.paz+'|'+st.wind+'|'+st.hot+'|'+warm;
     if(key!==fitKey){ fitKey=key; const b=big?big.getBounds():L.latLng(st.loc).toBounds(100); if(paz) b.extend(paz.getBounds()); if(icpLL) b.extend(icpLL); map.fitBounds(b,{padding:[20,20],maxZoom:19}); }
   }
   const setView=()=>{ const m=st.vw==='m'; $('z_mapwrap').hidden=!m; $('z_fig').hidden=m; $('z_vw').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.vw===(m?'m':'d'))); if(m){ drawMap(lastR||calc()).then(()=>{ if(map) map.invalidateSize(); }); } };
   $('z_vw').querySelectorAll('button').forEach(b=>b.onclick=()=>{ st.vw=b.dataset.vw; save(); setView(); });
-  $('z_here').onclick=async()=>{ const m=$('z_mmsg'); m.textContent='Getting GPS…'; try{ const c=await getPos(); st.loc=[+c.latitude.toFixed(6),+c.longitude.toFixed(6)]; save(); drawMap(lastR); }catch(e){ m.textContent=e.message; } };
+  $('z_here').onclick=async()=>{ const m=$('z_mmsg'); m.textContent='Getting GPS…'; try{ const c=await getPos(); showMe(c); st.loc=[+c.latitude.toFixed(6),+c.longitude.toFixed(6)]; save(); if(map) map.setView(st.loc,Math.max(map.getZoom(),16)); drawMap(lastR); }catch(e){ m.textContent=e.message; } };
+  $('z_set').onclick=()=>{ if(!map) return; map.invalidateSize(false); const c=map.getCenter(); st.loc=[+c.lat.toFixed(6),+c.lng.toFixed(6)]; save(); drawMap(lastR); };
   function draw(){
     V.querySelectorAll('[data-k]').forEach(b=>{ const k=b.dataset.k,v=b.dataset.v; const on=(k==='spill'&&st.spill===v)||(k==='fire'&&(st.fire?'1':'0')===v)||(k==='night'&&(isNight()?'1':'0')===v)||(k==='wind'&&st.wind!=null&&+v===Math.round(st.wind/45)%8*45); b.setAttribute('aria-pressed',on); });
     const r=calc(); lastR=r; if(st.vw==='m') drawMap(r);

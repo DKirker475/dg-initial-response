@@ -1,5 +1,5 @@
 // DG Initial Response service worker. Version changes whenever index.html or local/nsw.json changes.
-const CACHE='dg-a346659e64';
+const CACHE='dg-156b1e0a68';
 // Scanner (Tesseract OCR) files live in their own cache so app updates don't re-download ~7 MB.
 const OCR_CACHE='dg-ocr-v7';
 // Satellite tiles you have viewed (NSW Imagery), kept so a site you looked at with signal still shows offline.
