@@ -290,6 +290,8 @@ select{font:inherit;padding:8px;border:1px solid var(--line);border-radius:4px;b
 #zm{height:min(110vw,540px);border:2px solid var(--line);border-radius:4px;background:#333}
 .zpin{background:#fff;border:3px solid #111;border-radius:50%;box-shadow:0 0 0 2px #fff}
 .zmw{position:relative}
+.zplace{position:absolute;left:56px;right:62px;top:10px;z-index:600;background:rgba(0,0,0,.75);color:#fff;font-size:.85rem;padding:8px 10px;border-radius:4px;pointer-events:none}
+.xhair[hidden],.zplace[hidden]{display:none}
 .xhair{position:absolute;left:50%;top:50%;width:36px;height:36px;margin:-18px 0 0 -18px;pointer-events:none;z-index:500}
 .xhair:before,.xhair:after{content:'';position:absolute;background:#fff;box-shadow:0 0 0 1px #000}
 .xhair:before{left:17px;top:0;width:2px;height:36px}.xhair:after{top:17px;left:0;height:2px;width:36px}
@@ -792,7 +794,7 @@ function viewZones(){
    '<div class="small muted" style="margin:10px 0 4px">Wind blowing FROM</div><div class="compass">'+DIRS.map((d,i)=>'<button data-k="wind" data-v="'+(i*45)+'">'+d+'</button>').join('')+'</div>'+
    '<div class="actions"><button id="z_wx">Get wind (needs signal)</button><label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="z_dbl"> Catastrophic release (double)</label></div><div class="msg" id="z_msg"></div></div>'+
    '<div class="seg" id="z_vw" role="group" aria-label="View"><button data-vw="d">Diagram</button><button data-vw="m">Satellite map</button></div>'+
-   '<div id="z_mapwrap" hidden><p class="small" style="margin:8px 0 0">Pan the map until the crosshair is on the spill, then tap <b>Set incident here</b>. Or tap the map, or drag the white pin.</p><div class="actions" style="margin:8px 0"><button class="pri" id="z_set">Set incident here</button><button id="z_here">Incident is where I am</button><button id="z_me">Show me</button><a class="btn" id="z_gmaps" target="_blank" rel="noopener">Open in Maps</a></div><div class="zmw"><div id="zm"></div><div class="xhair" aria-hidden="true"></div></div><div class="small muted" id="z_mmsg" style="margin-top:6px"></div><div class="small muted" id="z_tstat"></div></div>'+
+   '<div id="z_mapwrap" hidden><div class="actions" style="margin:8px 0"><button class="pri" id="z_place">Place incident</button><button class="pri" id="z_set" hidden>Set incident here</button><button id="z_cancel" hidden>Cancel</button><button id="z_here">Incident is where I am</button><button id="z_me">Show me</button><a class="btn" id="z_gmaps" target="_blank" rel="noopener">Open in Maps</a></div><div class="zmw"><div id="zm"></div><div class="xhair" aria-hidden="true" hidden></div><div class="zplace" id="z_ptip" hidden>Move the map so the crosshair is on the incident, then tap <b>Set incident here</b>.</div></div><div class="small muted" id="z_mmsg" style="margin-top:6px"></div><div class="small muted" id="z_tstat"></div></div>'+
    '<div class="fig zfig" id="z_fig" style="margin-top:8px"><canvas id="zc"></canvas></div><div id="z_out"></div>';
   const save=()=>lsSet('dg.zones',st);
   const isNight=()=>st.night==null?autoNight:st.night;
@@ -839,7 +841,7 @@ function viewZones(){
   }
   const fmD=m=>m>=1000?(m/1000).toFixed(m%1000?1:0)+' km':Math.round(m)+' m';
   let map=null, lyr=null, lastR=null, fitKey='', gpsBusy=false, meLyr=null, meLL=null, watchId=null;
-  const showMe=c=>{ meLL=[c.latitude,c.longitude]; if(!map) return; if(meLyr) map.removeLayer(meLyr); if(st.loc){ const el=$('z_mmsg'); if(el && /^Incident at/.test(el.textContent)) el.textContent='Incident at '+st.loc[0].toFixed(5)+', '+st.loc[1].toFixed(5)+' · '+fmD(map.distance(meLL,st.loc))+' from you.'; } meLyr=L.layerGroup([L.circle(meLL,{radius:Math.min(c.accuracy||20,200),color:'#2b7cff',weight:1,fillOpacity:.12,interactive:false}),L.circleMarker(meLL,{radius:7,color:'#fff',weight:2,fillColor:'#2b7cff',fillOpacity:1}).bindTooltip('You')]).addTo(map); };
+  const showMe=c=>{ meLL=[c.latitude,c.longitude]; if(!map) return; if(meLyr) map.removeLayer(meLyr); if(st.loc){ const el=$('z_mmsg'); if(el && /^Incident at/.test(el.textContent)) el.textContent='Incident at '+st.loc[0].toFixed(5)+', '+st.loc[1].toFixed(5)+' · '+fmD(map.distance(meLL,st.loc))+' from you. Tap Place incident to move it, or drag the white pin.'; } meLyr=L.layerGroup([L.circle(meLL,{radius:Math.min(c.accuracy||20,200),color:'#2b7cff',weight:1,fillOpacity:.12,interactive:false}),L.circleMarker(meLL,{radius:7,color:'#fff',weight:2,fillColor:'#2b7cff',fillOpacity:1}).bindTooltip('You')]).addTo(map); };
   async function drawMap(r){
     const msg=$('z_mmsg');
     try{ await loadLeaflet(); }catch(e){ msg.textContent='Map not saved on this phone yet. Open the app once with signal.'; return; }
@@ -866,7 +868,7 @@ function viewZones(){
       setTimeout(()=>map&&map.invalidateSize(),200);
       if(navigator.geolocation && watchId==null) watchId=navigator.geolocation.watchPosition(p=>showMe(p.coords),()=>{},{enableHighAccuracy:true,maximumAge:5000,timeout:30000});
       lyr=L.layerGroup().addTo(map); if(meLL) showMe({latitude:meLL[0],longitude:meLL[1],accuracy:20});
-      map.on('click',e=>{ st.loc=[+e.latlng.lat.toFixed(6),+e.latlng.lng.toFixed(6)]; save(); drawMap(lastR); });
+
     }
     lyr.clearLayers();
     if(!st.loc){
@@ -875,7 +877,7 @@ function viewZones(){
       catch(e){ const cc=map.getCenter(); st.loc=[+cc.lat.toFixed(6),+cc.lng.toFixed(6)]; map.setZoom(15); }
       gpsBusy=false; save();
     }
-    msg.textContent='Incident at '+st.loc[0].toFixed(5)+', '+st.loc[1].toFixed(5)+(meLL?' · '+fmD(map.distance(meLL,st.loc))+' from you':'')+'.'+(st.wind==null?' Pick the wind to place the decon point and ICP upwind.':'');
+    msg.textContent='Incident at '+st.loc[0].toFixed(5)+', '+st.loc[1].toFixed(5)+(meLL?' · '+fmD(map.distance(meLL,st.loc))+' from you':'')+'. Tap Place incident to move it, or drag the white pin.'+(st.wind==null?' Pick the wind to place the decon point and ICP upwind.':'');
     $('z_gmaps').href='https://www.google.com/maps/search/?api=1&query='+st.loc.join(',');
     const la=st.loc[0], k=111320, kx=k*Math.cos(la*Math.PI/180), off=(e,n)=>[la+n/k, st.loc[1]+e/kx];
     const warm=Math.max(st.warm,st.hot);
@@ -902,7 +904,10 @@ function viewZones(){
   $('z_vw').querySelectorAll('button').forEach(b=>b.onclick=()=>{ st.vw=b.dataset.vw; save(); setView(); });
   $('z_here').onclick=async()=>{ const m=$('z_mmsg'); m.textContent='Getting GPS…'; try{ const c=await getPos(); showMe(c); st.loc=[+c.latitude.toFixed(6),+c.longitude.toFixed(6)]; save(); if(map) map.setView(st.loc,Math.max(map.getZoom(),16)); drawMap(lastR); }catch(e){ m.textContent=e.message; } };
   $('z_me').onclick=()=>{ if(map&&meLL) map.setView(meLL,Math.max(map.getZoom(),16)); else $('z_mmsg').textContent='Waiting for GPS…'; };
-  $('z_set').onclick=()=>{ if(!map) return; map.invalidateSize(false); const c=map.getCenter(); st.loc=[+c.lat.toFixed(6),+c.lng.toFixed(6)]; save(); drawMap(lastR); };
+  const placing=on=>{ V.querySelector('.xhair').hidden=!on; $('z_ptip').hidden=!on; $('z_set').hidden=!on; $('z_cancel').hidden=!on; $('z_place').hidden=on; ['z_here','z_me'].forEach(id=>$(id).hidden=on); };
+  $('z_place').onclick=()=>{ if(!map) return; placing(true); if(st.loc) map.panTo(st.loc); };
+  $('z_cancel').onclick=()=>placing(false);
+  $('z_set').onclick=()=>{ if(!map) return; map.invalidateSize(false); const c=map.getCenter(); st.loc=[+c.lat.toFixed(6),+c.lng.toFixed(6)]; save(); placing(false); drawMap(lastR); };
   function draw(){
     V.querySelectorAll('[data-k]').forEach(b=>{ const k=b.dataset.k,v=b.dataset.v; const on=(k==='spill'&&st.spill===v)||(k==='fire'&&(st.fire?'1':'0')===v)||(k==='night'&&(isNight()?'1':'0')===v)||(k==='wind'&&st.wind!=null&&+v===Math.round(st.wind/45)%8*45); b.setAttribute('aria-pressed',on); });
     const r=calc(); lastR=r; if(st.vw==='m') drawMap(r);
