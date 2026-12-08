@@ -833,20 +833,36 @@ function viewZones(){
     return out;
   }
   const fmD=m=>m>=1000?(m/1000).toFixed(m%1000?1:0)+' km':Math.round(m)+' m';
-  let map=null, lyr=null, lastR=null, fitKey='';
+  let map=null, lyr=null, lastR=null, fitKey='', gpsBusy=false;
   async function drawMap(r){
     const msg=$('z_mmsg');
     try{ await loadLeaflet(); }catch(e){ msg.textContent='Map not saved on this phone yet. Open the app once with signal.'; return; }
     if(!$('zm')) return;
     if(!map){
       map=L.map('zm').setView(st.loc||[-32.5,147.5], st.loc?15:6);
-      const tl=L.tileLayer('https://maps.six.nsw.gov.au/arcgis/rest/services/public/NSW_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:21,maxNativeZoom:20,attribution:'Imagery © State of New South Wales (Spatial Services)'}).addTo(map);
-      let errs=0; tl.on('tileerror',()=>{ if(++errs===4) $('z_mmsg').textContent='Imagery is not loading: it needs signal and covers NSW only. The zones are still drawn.'; });
+      const bases={
+        'NSW Imagery':L.tileLayer('https://maps.six.nsw.gov.au/arcgis/rest/services/public/NSW_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:21,maxNativeZoom:20,attribution:'Imagery © State of New South Wales (Spatial Services)'}),
+        'World imagery (Esri)':L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:21,maxNativeZoom:19,attribution:'Imagery © Esri, Maxar, Earthstar Geographics'}),
+        'Street map (OSM)':L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:21,maxNativeZoom:19,attribution:'© OpenStreetMap contributors'})
+      };
+      const pick=bases[st.base]?st.base:'NSW Imagery'; bases[pick].addTo(map);
+      L.control.layers(bases,null,{collapsed:true,position:'topright'}).addTo(map);
+      let ok=0, bad=0, switched=false;
+      Object.entries(bases).forEach(([n,tl])=>{
+        tl.on('tileload',()=>{ ok++; });
+        tl.on('tileerror',()=>{ bad++; if(n==='NSW Imagery' && !switched && ok===0 && bad>=4){ switched=true; map.removeLayer(tl); bases['World imagery (Esri)'].addTo(map); $('z_mmsg').textContent='NSW Imagery did not load, so the map switched to world imagery. Use the layer button (top right) to change.'; } });
+      });
+      map.on('baselayerchange',e=>{ st.base=e.name; save(); });
       lyr=L.layerGroup().addTo(map);
       map.on('click',e=>{ st.loc=[+e.latlng.lat.toFixed(6),+e.latlng.lng.toFixed(6)]; save(); drawMap(lastR); });
     }
     lyr.clearLayers();
-    if(!st.loc){ msg.textContent='Tap "Use my GPS", or tap the map where the incident is.'; return; }
+    if(!st.loc){
+      if(gpsBusy) return; gpsBusy=true; msg.textContent='Getting GPS…';
+      try{ const c=await getPos(); st.loc=[+c.latitude.toFixed(6),+c.longitude.toFixed(6)]; }
+      catch(e){ const cc=map.getCenter(); st.loc=[+cc.lat.toFixed(6),+cc.lng.toFixed(6)]; map.setZoom(15); }
+      gpsBusy=false; save();
+    }
     msg.textContent='Spill at '+st.loc[0].toFixed(5)+', '+st.loc[1].toFixed(5)+'. Drag the white pin, or tap the map, to centre the zones on the spill.'+(st.wind==null?' Pick the wind to place the decon point and ICP upwind.':'');
     $('z_gmaps').href='https://www.google.com/maps/search/?api=1&query='+st.loc.join(',');
     const la=st.loc[0], k=111320, kx=k*Math.cos(la*Math.PI/180), off=(e,n)=>[la+n/k, st.loc[1]+e/kx];
@@ -857,15 +873,18 @@ function viewZones(){
       paz=L.polygon([off(px*Dm/2,py*Dm/2),off(px*Dm/2+dx*Dm,py*Dm/2+dy*Dm),off(-px*Dm/2+dx*Dm,-py*Dm/2+dy*Dm),off(-px*Dm/2,-py*Dm/2)],{color:r.pazGuide?'#b388ff':'#20d39b',weight:3,fillOpacity:.15,dashArray:r.pazGuide?'8 6':null}).bindTooltip((r.pazGuide?'Consider evacuation downwind: ':'Protective action zone: ')+fmD(r.paz)).addTo(lyr); }
     let big=null;
     rings.filter(x=>x[0]>0).sort((a,b)=>b[0]-a[0]).forEach(([m,c,t])=>{ const cc=L.circle(st.loc,{radius:m,color:c,weight:3,fillOpacity:.1}).bindTooltip(t+': '+fmD(m)).addTo(lyr); if(!big) big=cc; });
+    let icpLL=null;
     if(st.wind!=null){ const a=st.wind*Math.PI/180, ux=Math.sin(a), uy=Math.cos(a), lab=(t,c)=>L.divIcon({className:'zlab',html:'<span style="background:'+c+'">'+t+'</span>',iconSize:null});
-      const dc=off(ux*warm,uy*warm), icpD=Math.max(warm+50,warm*1.5,(st.excl||0)+30), icp=off(ux*icpD,uy*icpD);
+      const dc=off(ux*warm,uy*warm), icpD=Math.max(warm+50,warm*1.5,(st.excl||0)+30), icp=off(ux*icpD,uy*icpD); icpLL=icp;
       L.marker(dc,{icon:lab('Decon','#ffd400'),keyboard:false}).bindTooltip('Suggested decon point: upwind, on the Warm/Cold boundary').addTo(lyr);
       L.marker(icp,{icon:lab('ICP','#fff'),keyboard:false}).bindTooltip('Suggested Incident Control Point: upwind, in the Cold Zone').addTo(lyr);
       L.polyline([off(ux*st.hot,uy*st.hot),icp],{color:'#fff',weight:2,dashArray:'4 6'}).addTo(lyr);
     }
+    const zl=(t,d,c)=>L.marker(off(0,d),{icon:L.divIcon({className:'zlab',html:'<span style="background:'+c+'">'+t+'</span>',iconSize:null}),keyboard:false,interactive:false}).addTo(lyr);
+    zl('HOT',st.hot,'#ff6b6b'); if(warm>st.hot) zl('WARM',warm,'#ffd400'); zl('COLD',warm+Math.max(15,warm*0.35),'#cfd8e3'); if(st.excl) zl('EXCLUSION',st.excl,'#ffffff');
     L.marker(st.loc,{draggable:true,keyboard:false,icon:L.divIcon({className:'zpin',iconSize:[20,20]})}).addTo(lyr).on('dragend',e=>{ const p=e.target.getLatLng(); st.loc=[+p.lat.toFixed(6),+p.lng.toFixed(6)]; save(); drawMap(lastR); });
     const key=st.loc.join()+'|'+r.iso+'|'+r.paz+'|'+st.wind+'|'+st.hot+'|'+warm;
-    if(key!==fitKey){ fitKey=key; const b=big?big.getBounds():L.latLng(st.loc).toBounds(100); if(paz) b.extend(paz.getBounds()); map.fitBounds(b,{padding:[20,20],maxZoom:19}); }
+    if(key!==fitKey){ fitKey=key; const b=big?big.getBounds():L.latLng(st.loc).toBounds(100); if(paz) b.extend(paz.getBounds()); if(icpLL) b.extend(icpLL); map.fitBounds(b,{padding:[20,20],maxZoom:19}); }
   }
   const setView=()=>{ const m=st.vw==='m'; $('z_mapwrap').hidden=!m; $('z_fig').hidden=m; $('z_vw').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.vw===(m?'m':'d'))); if(m){ drawMap(lastR||calc()).then(()=>{ if(map) map.invalidateSize(); }); } };
   $('z_vw').querySelectorAll('button').forEach(b=>b.onclick=()=>{ st.vw=b.dataset.vw; save(); setView(); });
