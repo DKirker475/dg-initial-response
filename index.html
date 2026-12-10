@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>DG Initial Response</title>
-<meta name="description" content="Offline dangerous goods initial response lookup using ERG 2024 data, with Australian emergency numbers.">
+<meta name="description" content="Offline dangerous goods initial response lookup using ERG 2024 data, with Australian emergency numbers. Not the official Emergency Response Guidebook.">
 <meta name="theme-color" content="#1b1b1d">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -120,6 +120,14 @@ a.gl{color:var(--accent);font-weight:600}
 button,.btn{font:600 .95rem var(--f-body);padding:10px 14px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--fg);cursor:pointer;text-decoration:none;display:inline-block}
 .btn.pri,button.pri{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
 .note-src{margin-top:16px;font-size:.8rem;color:var(--muted)}
+.notoff{background:var(--warn-soft);color:var(--fg);border:2px solid var(--warn);border-radius:10px;padding:8px 12px;margin:10px 0;font-size:.9rem}
+.notoff b{color:var(--warn)}
+.card.notoff{background:var(--warn-soft);border:2px solid var(--warn)}
+.firstrun{position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px}
+.firstrun .box{background:var(--surface);color:var(--fg);max-width:520px;width:100%;border-radius:14px;border:3px solid var(--warn);padding:18px;max-height:90vh;overflow:auto}
+.firstrun h2{margin:0 0 10px}
+.firstrun ul{padding-left:20px}
+.firstrun button{margin-top:10px;width:100%;padding:12px;font-size:1rem;font-weight:700;border-radius:10px;border:0;background:var(--warn);color:var(--bg);cursor:pointer}
 /* placards */
 .pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:14px}
 .plac{background:none;border:0;padding:6px 0;display:flex;flex-direction:column;align-items:center;gap:8px;color:var(--fg);cursor:pointer;font:500 .8rem/1.2 var(--f-body);text-align:center}
@@ -312,7 +320,7 @@ select{font:inherit;padding:8px;border:1px solid var(--line);border-radius:4px;b
       <a href="#about" data-tab="about">About</a>
     </nav>
   </div>
-  <div class="banner"><div class="wrap"><span><b>Not yet verified for operational use.</b> Guide content is from ERG 2024 (North American guide). Australian numbers swapped in; terminology still needs AU review.</span></div></div>
+  <div class="banner"><div class="wrap"><span><b>Not the official Emergency Response Guidebook (ERG).</b> Not yet verified for operational use. Guide content is reproduced from ERG 2024 with permission; Australian numbers swapped in; terminology still needs AU review.</span></div></div>
 </header>
 
 <main class="wrap" id="view" aria-live="polite"></main>
@@ -483,10 +491,11 @@ function tihBox(un){
   }
   return h+'</div></div>';
 }
+const NOTOFF='<div class="notoff" role="note"><b>Not the official ERG.</b> Text reproduced from ERG 2024 with permission, with Australian changes. Not verified for operational use.</div>';
 function viewGuide(g, ent){
   const G=D.g[g];
   if(!G){ V.innerHTML='<h2>Guide not found</h2><p>No guide '+esc(g)+'.</p>'; return; }
-  let h='<div class="ghead"><span class="num">'+g+'</span><span class="lbl">Guide</span><span class="ttl">'+esc(G.t)+'</span></div>';
+  let h='<div class="ghead"><span class="num">'+g+'</span><span class="lbl">Guide</span><span class="ttl">'+esc(G.t)+'</span></div>'+NOTOFF;
   if(ent){
     h+='<div class="subst"><div class="plate"><span class="pl">UN</span><span>'+(ent.un?esc(ent.un):'—')+'</span></div><div class="row"><span class="un">'+(ent.un?'UN '+esc(ent.un):'No UN number')+'</span><span class="nm">'+esc(ent.name)+'</span></div><div class="small" style="margin-top:4px">'+
       (ent.cls?'<span class="tag cls" style="margin-left:0">Class '+esc(ent.cls)+'</span>':'<span class="muted">Class not recorded (ERG index has none).</span>')+
@@ -509,7 +518,7 @@ function viewGuide(g, ent){
   if(U.notes[g]) h+='<section class="sec"><div class="hd" style="background:var(--au)">Local notes</div><div class="bd"><p style="white-space:pre-wrap">'+esc(U.notes[g])+'</p></div></section>';
   const keys=Object.keys(D.g).sort(); const i=keys.indexOf(g);
   h+='<div class="pager">'+(i>0?'<a class="btn" href="#g'+keys[i-1]+'">← Guide '+keys[i-1]+'</a>':'<span></span>')+'<a class="btn" href="#search">Search</a>'+(i<keys.length-1?'<a class="btn" href="#g'+keys[i+1]+'">Guide '+keys[i+1]+' →</a>':'<span></span>')+'</div>';
-  h+='<p class="note-src">Source: Emergency Response Guidebook 2024 (PHMSA, Transport Canada, SCT Mexico), Guide '+g+'. Text is reproduced from the ERG; purple “AU adaptation” items replace North American phone instructions. Verify before operational use.</p>';
+  h+='<p class="note-src">Source: Emergency Response Guidebook 2024, Guide '+g+', reproduced with permission from CANUTEC (Transport Canada). This app is not the official ERG. Purple “AU adaptation” items replace North American phone instructions. Verify before operational use.</p>';
   V.innerHTML=h; window.scrollTo(0,0);
 }
 
@@ -635,7 +644,8 @@ function viewData(){
 // ---------- about ----------
 function viewAbout(){
   V.innerHTML='<h2>About this data</h2><div class="prose">'+
-  '<div class="card"><h3>Source</h3><p>Index, guides, Table 1 and Table 3 are extracted from the <b>Emergency Response Guidebook 2024</b> (ERG 2024), published by the U.S. Department of Transportation PHMSA, Transport Canada and Mexico\'s SCT. ERG is distributed free of charge to public safety organisations.</p><p>ERG is written for North America. It is a personal reference prototype, not an official Fire and Rescue NSW or Australian product, and has <b>not been verified for operational use</b>. Always follow the transport documents, the Emergency Information Panel, SDS and your agency\'s procedures.</p></div>'+
+  '<div class="card notoff" style="font-size:1rem"><h3 style="color:var(--warn)">This app is NOT the official Emergency Response Guidebook</h3><p>DG Initial Response is an independent, personal project. It is <b>not the official Emergency Response Guidebook (ERG)</b>, it is not published or endorsed by any government or agency, and its content has been changed for Australia (see below). For the official ERG, use the printed guidebook or the official ERG app and website.</p></div>'+
+  '<div class="card"><h3>Source</h3><p>Index, guides and Tables 1, 2 and 3 are reproduced from the <b>Emergency Response Guidebook 2024</b> (ERG 2024) with the permission of CANUTEC (Transport Canada), December 2026. The data was checked against the official ERG 2024 source files supplied by CANUTEC, and no ERG 2024 corrections were listed by CANUTEC at that time.</p><p>ERG is written for North America. It is a personal reference prototype, not an official Fire and Rescue NSW or Australian product, and has <b>not been verified for operational use</b>. Always follow the transport documents, the Emergency Information Panel, SDS and your agency\'s procedures.</p></div>'+
   '<div class="card"><h3>Changes made for Australia</h3><ul><li>“CALL 911 … telephone number listed on the inside back cover” in every guide is replaced with a 000 instruction pointing to the transport documents and Emergency Information Panel (shown in purple as <i>AU adaptation</i>).</li><li>General first aid: 911 replaced with 000; Poison Control Center replaced with Poisons Information Centre 13 11 26.</li><li>North American agency numbers (CHEMTREC, CANUTEC, CHEMTEL, INFOTRAC, Verisk 3E, US military, US Poison Control) are not included.</li><li>Canadian ERAP notices are removed.</li><li>Isolation distances are shown in metric only for Table 1 and Table 3; guide text keeps ERG wording (metres with feet).</li></ul></div>'+
   '<div class="card"><h3>Still needs Australian review</h3><ul>'+
    '<li>“Shipping paper” (AU: dangerous goods transport documents / DG declaration).</li>'+
@@ -645,9 +655,9 @@ function viewAbout(){
    '<li>CPR and oxygen wording in general first aid against current ANZCOR guidelines.</li>'+
    '<li>Placard lookup: the ERG placard table is images, so the placard-to-guide links were rebuilt by hand. AU-specific marks (Hazchem / Emergency Action Codes, C1 combustible liquids) are not covered.</li>'+
    '<li>Hazard class is not part of the ERG index, so ERG entries have no class until you import one.</li>'+
-   '<li>Text was extracted automatically from the ERG PDF. A small number of bullets may be split or joined differently from the printed guide; spot-check guides before use.</li>'+
+   '<li>Guide text, index and tables were checked line by line against CANUTEC\'s official ERG 2024 source files (December 2026). Differences left on purpose are the Australian changes listed above.</li>'+
   '</ul></div>'+
-  '<div class="card"><h3>Not included yet</h3><ul><li>Table 2 (water-reactive materials and the toxic gases they produce).</li><li>ERG sections on protective actions, BLEVE, IED safe stand-off, criminal or terrorist use of CBR agents, and the glossary.</li><li>Rail car and road trailer identification charts.</li><li>HB 76 content (needs a Standards Australia licence).</li></ul></div>'+
+  '<div class="card"><h3>Not included yet</h3><ul><li>ERG sections on protective actions, BLEVE, IED safe stand-off, criminal or terrorist use of CBR agents, and the glossary.</li><li>Rail car and road trailer identification charts.</li><li>HB 76 content (needs a Standards Australia licence).</li></ul></div>'+
   '<div class="card"><h3>Install on your phone</h3><p>Open the app\'s web address once with signal. iPhone: Safari, Share, <b>Add to Home Screen</b>. Android: Chrome menu, <b>Install app</b>. After that it opens from its icon and works with no signal. <span id="offline-state" class="muted"></span></p><p>The camera scanner reads UN numbers on the phone itself (Tesseract OCR, open source). Its files (about 7 MB) are saved the first time the app opens with signal. <span id="ocrstate" class="muted">'+ocrStateText()+'</span></p></div>'+
   '<div class="card"><h3>Emergency contacts</h3><p><b>000</b> Police, Fire, Ambulance (112 also works from mobiles; 106 for text/TTY).<br><b>13 11 26</b> Poisons Information Centre, 24 hours, Australia-wide.<br>Also call the 24-hour emergency number on the transport documents, the vehicle\'s Emergency Information Panel, or the SDS.</p></div>'+
   '</div>';
@@ -1312,6 +1322,14 @@ function route(){
 }
 window.addEventListener('hashchange',route);
 route();
+(function firstRun(){
+  const K='dg.notofficial.ack.v1';
+  try{ if(localStorage.getItem(K)) return; }catch(e){}
+  const d=document.createElement('div'); d.className='firstrun'; d.setAttribute('role','dialog'); d.setAttribute('aria-modal','true'); d.setAttribute('aria-labelledby','fr-h');
+  d.innerHTML='<div class="box"><h2 id="fr-h">Not the official ERG</h2><p>DG Initial Response is an independent personal project. It is <b>not the official Emergency Response Guidebook (ERG)</b> and is not endorsed by any government or agency.</p><ul><li>Guide content is reproduced from ERG 2024 with permission, with Australian emergency numbers swapped in.</li><li>It has <b>not been verified for operational use</b>.</li><li>Always follow the transport documents, the Emergency Information Panel, the SDS and your agency\'s procedures.</li></ul><button type="button">I understand</button></div>';
+  d.querySelector('button').addEventListener('click',()=>{ try{ localStorage.setItem(K,new Date().toISOString()); }catch(e){} d.remove(); });
+  document.body.appendChild(d); d.querySelector('button').focus();
+})();
 ocrCheckSaved().then(()=>{ const el=$('ocrstate'); if(el) el.textContent=ocrStateText(); });
 })();
 </script>

@@ -1,5 +1,5 @@
 // DG Initial Response service worker. Version changes whenever index.html or local/nsw.json changes.
-const CACHE='dg-a5682c99df';
+const CACHE='dg-ab0b6671da';
 // Scanner (Tesseract OCR) files live in their own cache so app updates don't re-download ~7 MB.
 const OCR_CACHE='dg-ocr-v7';
 const CORE=['./','index.html','manifest.webmanifest','icons/icon-192.png','icons/icon-512.png','icons/icon-maskable-512.png','icons/apple-touch-icon.png','icons/favicon-32.png','local/nsw.json','lib/leaflet/leaflet.js','lib/leaflet/leaflet.css','lib/leaflet/images/layers.png','lib/leaflet/images/layers-2x.png'];
