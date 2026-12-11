@@ -288,6 +288,10 @@ button,.btn{border-radius:4px;border-width:2px;font-weight:700}
 textarea{width:100%;font:inherit;padding:8px;border:1px solid var(--line);border-radius:4px;background:var(--surface);color:var(--fg)}
 select{font:inherit;padding:8px;border:1px solid var(--line);border-radius:4px;background:var(--surface);color:var(--fg);width:100%;margin-top:3px}
 #zm{height:min(110vw,540px);border:2px solid var(--line);border-radius:4px;background:#333}
+.wstat{font-size:.85rem;margin-top:8px;padding:8px 10px;border-radius:6px;background:var(--sunk);line-height:1.4}
+.wstat.old{background:var(--warn-soft);color:var(--warn)}
+.zwind{position:absolute;left:54px;top:10px;z-index:600;pointer-events:none;display:flex;align-items:center;gap:6px;background:rgba(17,17,17,.82);color:#fff;font:700 12px system-ui;padding:4px 8px 4px 4px;border-radius:6px}
+.zwind[hidden]{display:none}.zwind svg{width:28px;height:28px;flex:none}.zwind small{display:block;font-weight:500;opacity:.85}
 .zpin{background:#fff;border:3px solid #111;border-radius:50%;box-shadow:0 0 0 2px #fff}
 .zmw{position:relative}
 .zplace{position:absolute;left:56px;right:62px;top:10px;z-index:600;background:rgba(0,0,0,.75);color:#fff;font-size:.85rem;padding:8px 10px;border-radius:4px;pointer-events:none}
@@ -777,7 +781,7 @@ const DIRS=['N','NE','E','SE','S','SW','W','NW'];
 function parseKm(s){ const m=/([\d.]+)/.exec(s||''); return m?parseFloat(m[1])*1000:0; }
 function parseM(s){ const m=/([\d.]+)/.exec(s||''); return m?parseFloat(m[1]):0; }
 function viewZones(){
-  const st=Object.assign({un:'',spill:'small',fire:false,night:null,wind:null,hot:30,warm:60,excl:0,cont:0,spd:'mod',dbl:false},lsGet('dg.zones',{}));
+  const st=Object.assign({un:'',spill:'small',fire:false,night:null,wind:null,hot:30,warm:60,excl:0,cont:0,spd:'mod',dbl:false,wsrc:'auto',wx:null,spdHand:false},lsGet('dg.zones',{}));
   try{ const ctx=sessionStorage.getItem('dg.lastun'); if(ctx && !st.un) st.un=ctx; }catch(e){}
   const hr=new Date().getHours(); const autoNight=(hr<6||hr>=19);
   V.innerHTML='<h2>Zones</h2><p class="hint" style="margin-top:0">Initial distances from ERG 2024 for the first minutes. Adjust for the site, terrain and conditions.</p>'+
@@ -792,26 +796,82 @@ function viewZones(){
    '<div class="seg" role="group" aria-label="Time"><button data-k="night" data-v="0">Day</button><button data-k="night" data-v="1">Night</button></div>'+
    '<div id="z_t3"></div>'+
    '<div class="small muted" style="margin:10px 0 4px">Wind blowing FROM</div><div class="compass">'+DIRS.map((d,i)=>'<button data-k="wind" data-v="'+(i*45)+'">'+d+'</button>').join('')+'</div>'+
-   '<div class="actions"><button id="z_wx">Get wind (needs signal)</button><label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="z_dbl"> Catastrophic release (double)</label></div><div class="msg" id="z_msg"></div></div>'+
+   '<div class="wstat" id="z_wstat" aria-live="polite"></div>'+
+   '<div class="actions"><button id="z_wx">Update wind now</button><label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="z_dbl"> Catastrophic release (double)</label></div><div class="msg" id="z_msg"></div></div>'+
    '<div class="seg" id="z_vw" role="group" aria-label="View"><button data-vw="d">Diagram</button><button data-vw="m">Satellite map</button></div>'+
-   '<div id="z_mapwrap" hidden><div class="actions" style="margin:8px 0"><button class="pri" id="z_place">Place incident</button><button class="pri" id="z_set" hidden>Set incident here</button><button id="z_cancel" hidden>Cancel</button><button id="z_here">Incident is where I am</button><button id="z_me">Show me</button><a class="btn" id="z_gmaps" target="_blank" rel="noopener">Open in Maps</a></div><div class="zmw"><div id="zm"></div><div class="xhair" aria-hidden="true" hidden></div><div class="zplace" id="z_ptip" hidden>Move the map so the crosshair is on the incident, then tap <b>Set incident here</b>.</div></div><div class="small muted" id="z_mmsg" style="margin-top:6px"></div><div class="small muted" id="z_tstat"></div></div>'+
+   '<div id="z_mapwrap" hidden><div class="actions" style="margin:8px 0"><button class="pri" id="z_place">Place incident</button><button class="pri" id="z_set" hidden>Set incident here</button><button id="z_cancel" hidden>Cancel</button><button id="z_here">Incident is where I am</button><button id="z_me">Show me</button><a class="btn" id="z_gmaps" target="_blank" rel="noopener">Open in Maps</a></div><div class="zmw"><div id="zm"></div><div class="zwind" id="z_wbadge" hidden></div><div class="xhair" aria-hidden="true" hidden></div><div class="zplace" id="z_ptip" hidden>Move the map so the crosshair is on the incident, then tap <b>Set incident here</b>.</div></div><div class="small muted" id="z_mmsg" style="margin-top:6px"></div><div class="small muted" id="z_tstat"></div></div>'+
    '<div class="fig zfig" id="z_fig" style="margin-top:8px"><canvas id="zc"></canvas></div><div id="z_out"></div>';
   const save=()=>lsSet('dg.zones',st);
-  const isNight=()=>st.night==null?autoNight:st.night;
+  const isNight=()=>st.night!=null?st.night:(st.wx&&Date.now()-st.wx.got<3*3600e3&&st.wx.day!=null)?!st.wx.day:autoNight;
   $('z_dbl').checked=st.dbl; $('z_dbl').onchange=e=>{ st.dbl=e.target.checked; save(); draw(); };
   $('z_un').oninput=e=>{ st.un=e.target.value.replace(/\D/g,'').slice(0,4); e.target.value=st.un; save(); draw(); };
   $('z_hot').oninput=e=>{ st.hot=Math.max(0,parseInt(e.target.value,10)||0); save(); draw(); };
   $('z_excl').oninput=e=>{ st.excl=Math.max(0,parseInt(e.target.value,10)||0); save(); draw(); };
   $('z_warm').oninput=e=>{ st.warm=Math.max(0,parseInt(e.target.value,10)||0); save(); draw(); };
-  V.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{ const k=b.dataset.k,v=b.dataset.v; if(k==='spill') st.spill=v; if(k==='fire') st.fire=v==='1'; if(k==='night') st.night=v==='1'; if(k==='wind') st.wind=+v; save(); draw(); });
-  $('z_wx').onclick=async()=>{
-    const m=$('z_msg'); m.textContent='Getting GPS and wind…';
-    try{ const c=await getPos();
-      const r=await fetch('https://api.open-meteo.com/v1/forecast?latitude='+c.latitude.toFixed(3)+'&longitude='+c.longitude.toFixed(3)+'&current=wind_speed_10m,wind_direction_10m,is_day&wind_speed_unit=kmh&timezone=auto');
-      const j=await r.json(); const w=j.current; st.wind=Math.round(w.wind_direction_10m); st.spd=w.wind_speed_10m<10?'low':w.wind_speed_10m<=20?'mod':'high'; st.night=w.is_day===0;
-      m.textContent='Forecast model wind: from '+DIRS[Math.round(st.wind/45)%8]+' ('+st.wind+'°) at '+Math.round(w.wind_speed_10m)+' km/h. Check against what you see on scene (open-meteo.com).'; save(); draw();
-    }catch(e){ m.textContent=(e&&e.message&&!/fetch/i.test(e.message))?e.message:'No signal or wind service unavailable. Pick the direction by hand.'; }
-  };
+  V.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{ const k=b.dataset.k,v=b.dataset.v; if(k==='spill') st.spill=v; if(k==='fire') st.fire=v==='1'; if(k==='night') st.night=v==='1'; if(k==='wind'){ st.wind=+v; st.wsrc='manual'; } save(); draw(); });
+  // ----- Wind: automatic from the incident location (or your GPS), refreshed while online; manual pick overrides -----
+  const WX_EVERY=10*60e3, WX_OLD=45*60e3;
+  let wxBusy=false, wxErr='';
+  const hhmm=t=>new Date(t).toLocaleTimeString('en-AU',{hour:'2-digit',minute:'2-digit',hour12:false});
+  const ago=ms=>{ const m=Math.max(0,Math.round(ms/60000)); return m<1?'just now':m<60?m+' min ago':Math.floor(m/60)+' h '+(m%60)+' min ago'; };
+  const dirTxt=d=>DIRS[Math.round(d/45)%8]+' ('+Math.round(d)+'°)';
+  const distM=(a,b)=>{ const k=111320, x=(a[1]-b[1])*k*Math.cos(a[0]*Math.PI/180), y=(a[0]-b[0])*k; return Math.hypot(x,y); };
+  const spdOf=k=>k<10?'low':k<=20?'mod':'high';
+  function applyWx(){ if(st.wsrc!=='auto'||!st.wx) return; st.wind=st.wx.dir; if(!st.spdHand) st.spd=spdOf(st.wx.kmh); }
+  function wstat(){
+    const el=$('z_wstat'); if(!el) return; const w=st.wx, age=w?Date.now()-w.got:0, off=!navigator.onLine;
+    let h='', old=false;
+    if(st.wsrc==='manual'){
+      h='<b>Wind set by hand: from '+(st.wind!=null?dirTxt(st.wind):'?')+'.</b> Auto updates are off. Tap <b>Use auto wind</b> to turn them back on.'+(w?' <span class="muted">Last auto reading: from '+dirTxt(w.dir)+', '+Math.round(w.kmh)+' km/h, '+ago(age)+'.</span>':'');
+    } else if(w){
+      old=age>WX_OLD||off||!!wxErr;
+      h=(wxBusy?'Updating wind… ':'')+(off?'<b>No signal.</b> Showing the last reading. ':wxErr?'<b>'+esc(wxErr)+'</b> Showing the last reading. ':'')+
+        '<b>Auto wind: from '+dirTxt(w.dir)+', '+Math.round(w.kmh)+' km/h'+(w.gust!=null?', gusts '+Math.round(w.gust)+' km/h':'')+'.</b> '+
+        'Forecast model (Open-Meteo) for '+esc(w.where)+', fetched '+hhmm(w.got)+' ('+ago(age)+').'+(off||wxErr?' Pick the wind by hand if it has changed.':' Updates every 10 min while this screen is open.')+' Check it against what you see on scene.';
+    } else {
+      old=true; h=wxBusy?'Getting your location and the wind…':(off?'<b>No signal and no saved wind.</b> Pick the direction the wind is blowing FROM by hand.':wxErr?'<b>'+esc(wxErr)+'</b> Pick the wind by hand.':'Wind will fill in automatically when there is signal.');
+    }
+    el.innerHTML=h; el.classList.toggle('old',old);
+    $('z_wx').textContent=st.wsrc==='manual'?'Use auto wind':'Update wind now';
+    wbadge();
+  }
+  function wbadge(){
+    const b=$('z_wbadge'); if(!b) return; if(st.wind==null){ b.hidden=true; return; }
+    const auto=st.wsrc==='auto'&&st.wx, rot=(st.wind+180)%360;
+    b.innerHTML='<svg viewBox="-16 -16 32 32" aria-hidden="true"><circle r="15" fill="#fff"/><g transform="rotate('+rot+')"><path d="M0,-12 L7,0 L2,-1 L2,11 L-2,11 L-2,-1 L-7,0 Z" fill="#111"/></g></svg><span>Wind from '+DIRS[Math.round(st.wind/45)%8]+(auto?' '+Math.round(st.wx.kmh)+' km/h':'')+'<small>'+(auto?'Auto, '+ago(Date.now()-st.wx.got):'Set by hand')+'</small></span>';
+    b.hidden=false;
+  }
+  async function autoWind(o){
+    o=o||{};
+    if(o.on){ st.wsrc='auto'; st.spdHand=false; }
+    if(st.wsrc!=='auto'){ wstat(); return; }
+    applyWx();
+    const fresh=st.wx&&Date.now()-st.wx.got<WX_EVERY;
+    if(wxBusy||(!o.now&&fresh)||!navigator.onLine){ save(); wstat(); if(o.on) draw(); return; }
+    wxBusy=true; wxErr=''; wstat();
+    try{
+      let me=meLL, gpsErr='';
+      if(!me){ try{ const c=await getPos(); me=[c.latitude,c.longitude]; }catch(e){ gpsErr=e.message; } }
+      let at, where;
+      if(st.loc&&(!me||distM(me,st.loc)<20000)){ at=st.loc; where='the incident location'; }
+      else if(me){ at=me; where='your location'; }
+      else throw new Error((gpsErr||'No location.')+' Place the incident on the satellite map, or allow location.');
+      const ctl=new AbortController(), tm=setTimeout(()=>ctl.abort(),15000);
+      const r=await fetch('https://api.open-meteo.com/v1/forecast?latitude='+at[0].toFixed(3)+'&longitude='+at[1].toFixed(3)+'&current=wind_speed_10m,wind_direction_10m,wind_gusts_10m,is_day&wind_speed_unit=kmh&timeformat=unixtime&timezone=auto',{signal:ctl.signal,cache:'no-store'});
+      clearTimeout(tm); if(!r.ok) throw new Error('Wind service error.');
+      const w=(await r.json()).current; if(!w||w.wind_direction_10m==null) throw new Error('Wind service gave no reading.');
+      if(!$('z_wstat')) return;
+      st.wx={dir:Math.round(w.wind_direction_10m),kmh:w.wind_speed_10m,gust:w.wind_gusts_10m,day:w.is_day==null?null:w.is_day===1,t:(w.time||0)*1000,got:Date.now(),lat:+at[0].toFixed(3),lon:+at[1].toFixed(3),where};
+      if(st.wsrc==='auto'){ applyWx(); save(); draw(); }
+    }catch(e){ wxErr=(e&&e.name==='AbortError')?'Wind service did not answer.':(e&&e.message&&!/fetch|network|load failed/i.test(e.message))?e.message:'Could not reach the wind service.'; }
+    wxBusy=false; wstat();
+  }
+  $('z_wx').onclick=()=>autoWind({now:true,on:true});
+  const locMoved=()=>{ if(st.wsrc==='auto'&&(!st.wx||!st.loc||distM([st.wx.lat,st.wx.lon],st.loc)>1000)) autoWind({now:true}); };
+  const wxTick=setInterval(()=>autoWind(),60e3);
+  const wxOnline=()=>autoWind({now:!st.wx||Date.now()-st.wx.got>WX_EVERY});
+  const wxVis=()=>{ if(document.visibilityState==='visible') autoWind(); };
+  window.addEventListener('online',wxOnline); window.addEventListener('offline',wstat); document.addEventListener('visibilitychange',wxVis);
   function calc(){
     const out={iso:0,isoWhy:'',paz:0,pazWhy:'',ring:[],ents:[],guide:null};
     const un=st.un; if(un.length!==4) return out;
@@ -877,7 +937,7 @@ function viewZones(){
       catch(e){ const cc=map.getCenter(); st.loc=[+cc.lat.toFixed(6),+cc.lng.toFixed(6)]; map.setZoom(15); }
       gpsBusy=false; save();
     }
-    msg.textContent='Incident at '+st.loc[0].toFixed(5)+', '+st.loc[1].toFixed(5)+(meLL?' · '+fmD(map.distance(meLL,st.loc))+' from you':'')+'. Tap Place incident to move it, or drag the white pin.'+(st.wind==null?' Pick the wind to place the decon point and ICP upwind.':'');
+    msg.textContent='Incident at '+st.loc[0].toFixed(5)+', '+st.loc[1].toFixed(5)+(meLL?' · '+fmD(map.distance(meLL,st.loc))+' from you':'')+'. Tap Place incident to move it, or drag the white pin.'+(st.wind==null?' Waiting for wind (or pick it by hand) to draw the downwind zone and place decon and the ICP upwind.':'');
     $('z_gmaps').href='https://www.google.com/maps/search/?api=1&query='+st.loc.join(',');
     const la=st.loc[0], k=111320, kx=k*Math.cos(la*Math.PI/180), off=(e,n)=>[la+n/k, st.loc[1]+e/kx];
     const warm=Math.max(st.warm,st.hot);
@@ -896,24 +956,24 @@ function viewZones(){
     }
     const zl=(t,d,c)=>L.marker(off(0,d),{icon:L.divIcon({className:'zlab',html:'<span style="background:'+c+'">'+t+'</span>',iconSize:null}),keyboard:false,interactive:false}).addTo(lyr);
     zl('HOT',st.hot,'#ff6b6b'); if(warm>st.hot) zl('WARM',warm,'#ffd400'); zl('COLD',warm+Math.max(15,warm*0.35),'#cfd8e3'); if(st.excl) zl('EXCLUSION',st.excl,'#ffffff');
-    L.marker(st.loc,{draggable:true,keyboard:false,icon:L.divIcon({className:'zpin',iconSize:[26,26]})}).addTo(lyr).on('dragend',e=>{ const p=e.target.getLatLng(); st.loc=[+p.lat.toFixed(6),+p.lng.toFixed(6)]; save(); drawMap(lastR); });
+    L.marker(st.loc,{draggable:true,keyboard:false,icon:L.divIcon({className:'zpin',iconSize:[26,26]})}).addTo(lyr).on('dragend',e=>{ const p=e.target.getLatLng(); st.loc=[+p.lat.toFixed(6),+p.lng.toFixed(6)]; save(); drawMap(lastR); locMoved(); });
     const key=(fitKey?'':st.loc.join())+'|'+r.iso+'|'+r.paz+'|'+st.wind+'|'+st.hot+'|'+warm;
     if(key!==fitKey){ fitKey=key; const b=big?big.getBounds():L.latLng(st.loc).toBounds(100); if(paz) b.extend(paz.getBounds()); if(icpLL) b.extend(icpLL); map.fitBounds(b,{padding:[20,20],maxZoom:19}); }
   }
   const setView=()=>{ const m=st.vw==='m'; $('z_mapwrap').hidden=!m; $('z_fig').hidden=m; $('z_vw').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.vw===(m?'m':'d'))); if(m){ drawMap(lastR||calc()).then(()=>{ if(map) map.invalidateSize(); }); } };
   $('z_vw').querySelectorAll('button').forEach(b=>b.onclick=()=>{ st.vw=b.dataset.vw; save(); setView(); });
-  $('z_here').onclick=async()=>{ const m=$('z_mmsg'); m.textContent='Getting GPS…'; try{ const c=await getPos(); showMe(c); st.loc=[+c.latitude.toFixed(6),+c.longitude.toFixed(6)]; save(); if(map) map.setView(st.loc,Math.max(map.getZoom(),16)); drawMap(lastR); }catch(e){ m.textContent=e.message; } };
+  $('z_here').onclick=async()=>{ const m=$('z_mmsg'); m.textContent='Getting GPS…'; try{ const c=await getPos(); showMe(c); st.loc=[+c.latitude.toFixed(6),+c.longitude.toFixed(6)]; save(); if(map) map.setView(st.loc,Math.max(map.getZoom(),16)); drawMap(lastR); locMoved(); }catch(e){ m.textContent=e.message; } };
   $('z_me').onclick=()=>{ if(map&&meLL) map.setView(meLL,Math.max(map.getZoom(),16)); else $('z_mmsg').textContent='Waiting for GPS…'; };
   const placing=on=>{ V.querySelector('.xhair').hidden=!on; $('z_ptip').hidden=!on; $('z_set').hidden=!on; $('z_cancel').hidden=!on; $('z_place').hidden=on; ['z_here','z_me'].forEach(id=>$(id).hidden=on); };
   $('z_place').onclick=()=>{ if(!map) return; placing(true); if(st.loc) map.panTo(st.loc); };
   $('z_cancel').onclick=()=>placing(false);
-  $('z_set').onclick=()=>{ if(!map) return; map.invalidateSize(false); const c=map.getCenter(); st.loc=[+c.lat.toFixed(6),+c.lng.toFixed(6)]; save(); placing(false); drawMap(lastR); };
+  $('z_set').onclick=()=>{ if(!map) return; map.invalidateSize(false); const c=map.getCenter(); st.loc=[+c.lat.toFixed(6),+c.lng.toFixed(6)]; save(); placing(false); drawMap(lastR); locMoved(); };
   function draw(){
     V.querySelectorAll('[data-k]').forEach(b=>{ const k=b.dataset.k,v=b.dataset.v; const on=(k==='spill'&&st.spill===v)||(k==='fire'&&(st.fire?'1':'0')===v)||(k==='night'&&(isNight()?'1':'0')===v)||(k==='wind'&&st.wind!=null&&+v===Math.round(st.wind/45)%8*45); b.setAttribute('aria-pressed',on); });
-    const r=calc(); lastR=r; if(st.vw==='m') drawMap(r);
+    const r=calc(); lastR=r; if(st.vw==='m') drawMap(r); wstat();
     $('z_who').innerHTML=r.ents.length?esc(r.ents.map(e=>e.name).slice(0,3).join('; '))+' · Guide '+esc([...new Set(r.ents.map(e=>e.guide))].join('/'))+(D.t1[st.un]?' <span class="tag tih">TIH</span>':'')+t2Box(st.un):(st.un.length===4?'<span class="muted">UN '+esc(st.un)+' not in ERG 2024.</span>':'<span class="muted">Enter a UN number, or leave blank for the Hot Zone only.</span>');
     $('z_t3').innerHTML=r.t3?'<label class="small muted" style="display:block;margin-top:8px">Container (Table 3)<select id="z_cont">'+r.t3.rows.map((x,i)=>'<option value="'+i+'"'+(i===st.cont?' selected':'')+'>'+esc(x[0])+'</option>').join('')+'</select></label><div class="seg"><button data-s="low">Wind &lt;10 km/h</button><button data-s="mod">10–20</button><button data-s="high">&gt;20</button></div>':'';
-    if(r.t3){ $('z_cont').onchange=e=>{ st.cont=+e.target.value; save(); draw(); }; $('z_t3').querySelectorAll('[data-s]').forEach(b=>{ b.setAttribute('aria-pressed',b.dataset.s===st.spd); b.onclick=()=>{ st.spd=b.dataset.s; save(); draw(); }; }); }
+    if(r.t3){ $('z_cont').onchange=e=>{ st.cont=+e.target.value; save(); draw(); }; $('z_t3').querySelectorAll('[data-s]').forEach(b=>{ b.setAttribute('aria-pressed',b.dataset.s===st.spd); b.onclick=()=>{ st.spd=b.dataset.s; st.spdHand=true; save(); draw(); }; }); }
     // canvas
     const cv=$('zc'), W=cv.parentNode.clientWidth, H=W, dpr=window.devicePixelRatio||1; cv.width=W*dpr; cv.height=H*dpr; cv.style.width=W+'px'; cv.style.height=H+'px';
     const g=cv.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0);
@@ -944,7 +1004,7 @@ function viewZones(){
     o+='<p class="small muted" style="margin:8px 0 0">Distances are ERG starting points: '+(isNight()?'night':'day')+(st.dbl?', doubled for a catastrophic release (ERG p. 289)':'')+'. Increase them if the wind is strong or gusty, in a valley or built-up area, or for a large or deliberate release. Shape is a diagram, not a map.</p></div>';
     $('z_out').innerHTML=o;
   }
-  draw(); setView(); const ro=new ResizeObserver(()=>{ if(st.vw!=='m') draw(); }); ro.observe($('zc').parentNode); viewCleanup=()=>{ ro.disconnect(); if(map){ map.remove(); map=null; } if(watchId!=null){ navigator.geolocation.clearWatch(watchId); watchId=null; } };
+  applyWx(); draw(); setView(); wstat(); autoWind(); const ro=new ResizeObserver(()=>{ if(st.vw!=='m') draw(); }); ro.observe($('zc').parentNode); viewCleanup=()=>{ ro.disconnect(); clearInterval(wxTick); window.removeEventListener('online',wxOnline); window.removeEventListener('offline',wstat); document.removeEventListener('visibilitychange',wxVis); if(map){ map.remove(); map=null; } if(watchId!=null){ navigator.geolocation.clearWatch(watchId); watchId=null; } };
 }
 
 // ----- Local contacts (GPS → NSW council), offline -----
