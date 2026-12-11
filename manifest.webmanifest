@@ -1,7 +1,7 @@
 {
   "name": "DG Initial Response",
   "short_name": "DG Response",
-  "description": "Offline dangerous goods initial response lookup (ERG 2024 data, Australian emergency numbers).",
+  "description": "Offline dangerous goods initial response lookup (ERG 2024 data, Australian emergency numbers). Not the official Emergency Response Guidebook.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

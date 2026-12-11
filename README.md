@@ -1,8 +1,10 @@
 # DG Initial Response
 
+> **This app is not the official Emergency Response Guidebook (ERG).** It is an independent personal project, not published or endorsed by any government or agency. ERG 2024 content is reproduced with permission and has been changed for Australian use.
+
 An offline lookup app for dangerous goods initial emergency response, for Australian responders. It installs to a phone's home screen and works with no signal.
 
-Search by UN number, substance name, placard, guide number or Hazchem code, or scan the UN number off an orange panel or Emergency Information Panel with the phone camera. Scanning runs on the phone (Tesseract OCR) and always asks you to confirm the number before showing the guide. Guide pages, Table 1 and Table 3 isolation distances are from the **Emergency Response Guidebook 2024** (ERG 2024: US DOT PHMSA, Transport Canada, SCT Mexico), with North American phone instructions replaced by Australian ones (000, Poisons Information Centre 13 11 26).
+Search by UN number, substance name, placard, guide number or Hazchem code, or scan the UN number off an orange panel or Emergency Information Panel with the phone camera. Scanning runs on the phone (Tesseract OCR) and always asks you to confirm the number before showing the guide. Guide pages, Table 1 and Table 3 isolation distances are reproduced from the **Emergency Response Guidebook 2024** (ERG 2024) with the permission of CANUTEC (Transport Canada), with North American phone instructions replaced by Australian ones (000, Poisons Information Centre 13 11 26).
 
 The **Incident** tab adds:
 
