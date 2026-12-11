@@ -799,7 +799,7 @@ function viewZones(){
    '<div class="wstat" id="z_wstat" aria-live="polite"></div>'+
    '<div class="actions"><button id="z_wx">Update wind now</button><label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="z_dbl"> Catastrophic release (double)</label></div><div class="msg" id="z_msg"></div></div>'+
    
-   '<div id="z_mapwrap" hidden><div class="actions" style="margin:8px 0"><button class="pri" id="z_place">Place incident</button><button class="pri" id="z_set" hidden>Set incident here</button><button id="z_cancel" hidden>Cancel</button><button id="z_here">Incident is where I am</button><button id="z_me">Show me</button><a class="btn" id="z_gmaps" target="_blank" rel="noopener">Open in Maps</a></div><div class="zmw"><div id="zm"></div><div class="zwind" id="z_wbadge" hidden></div><div class="xhair" aria-hidden="true" hidden></div><div class="zplace" id="z_ptip" hidden>Move the map so the crosshair is on the incident, then tap <b>Set incident here</b>.</div></div><div class="small muted" id="z_mmsg" style="margin-top:6px"></div><div class="small muted" id="z_tstat"></div></div>'+
+   '<div id="z_mapwrap" hidden><div class="actions" style="margin:8px 0"><button class="pri" id="z_place">Place incident</button><button class="pri" id="z_set" hidden>Set incident here</button><button id="z_cancel" hidden>Cancel</button><button id="z_here">Incident is where I am</button><button id="z_me">Show me</button><a class="btn" id="z_gmaps" target="_blank" rel="noopener">Open in Maps</a><button id="z_save">Save area for offline</button></div><div class="zmw"><div id="zm"></div><div class="zwind" id="z_wbadge" hidden></div><div class="xhair" aria-hidden="true" hidden></div><div class="zplace" id="z_ptip" hidden>Move the map so the crosshair is on the incident, then tap <b>Set incident here</b>.</div></div><div class="small muted" id="z_mmsg" style="margin-top:6px"></div><div class="small muted" id="z_tstat"></div><div class="small" id="z_sstat"></div></div>'+
    '<div class="small muted" id="z_fmsg" hidden></div><div class="fig zfig" id="z_fig" style="margin-top:8px" hidden><canvas id="zc"></canvas></div><div id="z_out"></div>';
   const save=()=>lsSet('dg.zones',st);
   const isNight=()=>st.night!=null?st.night:(st.wx&&Date.now()-st.wx.got<3*3600e3&&st.wx.day!=null)?!st.wx.day:autoNight;
@@ -916,7 +916,7 @@ function viewZones(){
       const pick=bases[st.base]?st.base:'NSW Imagery'; bases[pick].addTo(map);
       L.control.layers(bases,null,{collapsed:true,position:'topright'}).addTo(map);
       const stat={}; let cur=pick, switched=false;
-      const showStat=()=>{ const x=stat[cur]||{ok:0,bad:0}; const el=$('z_tstat'); if(el) el.textContent=!navigator.onLine?'No signal: imagery cannot load, so the zones are drawn on a plain background. They are still to scale.':'Imagery: '+cur+' · '+x.ok+' tiles loaded, '+x.bad+' failed'+(x.err?' ('+x.err+')':'')+'.'; };
+      const showStat=()=>{ const x=stat[cur]||{ok:0,bad:0}; const el=$('z_tstat'); if(el) el.textContent=!navigator.onLine?(x.ok?'No signal: showing saved imagery. Places not saved show blank; the zones are still to scale.':'No signal and no saved imagery here, so the zones are drawn on a plain background. They are still to scale.'):'Imagery: '+cur+' · '+x.ok+' tiles loaded, '+x.bad+' failed'+(x.err?' ('+x.err+')':'')+'.'; };
       const fallback=why=>{ if(switched||cur!=='NSW Imagery'||!navigator.onLine) return; switched=true; map.removeLayer(bases[cur]); cur='World imagery (Esri)'; bases[cur].addTo(map); $('z_mmsg').textContent='NSW Imagery '+why+', so the map switched to world imagery. Use the layer button (top right) to change.'; showStat(); };
       Object.entries(bases).forEach(([n,tl])=>{
         stat[n]={ok:0,bad:0};
@@ -963,7 +963,37 @@ function viewZones(){
   const setView=()=>{ const m=useMap; $('z_mapwrap').hidden=!m; $('z_fig').hidden=m; const fm=$('z_fmsg'); fm.hidden=m; fm.textContent=m?'':'The map is not saved on this phone yet (open the app once with signal), so the zones are shown as a diagram.'; if(m){ drawMap(lastR||calc()).then(()=>{ if(map) map.invalidateSize(); }); } };
   $('z_here').onclick=async()=>{ const m=$('z_mmsg'); m.textContent='Getting GPS…'; try{ const c=await getPos(); showMe(c); st.loc=[+c.latitude.toFixed(6),+c.longitude.toFixed(6)]; save(); if(map) map.setView(st.loc,Math.max(map.getZoom(),16)); drawMap(lastR); locMoved(); }catch(e){ m.textContent=e.message; } };
   $('z_me').onclick=()=>{ if(map&&meLL) map.setView(meLL,Math.max(map.getZoom(),16)); else $('z_mmsg').textContent='Waiting for GPS…'; };
-  const placing=on=>{ V.querySelector('.xhair').hidden=!on; $('z_ptip').hidden=!on; $('z_set').hidden=!on; $('z_cancel').hidden=!on; $('z_place').hidden=on; ['z_here','z_me'].forEach(id=>$(id).hidden=on); };
+  // ----- Save NSW Imagery around the incident for use with no signal -----
+  const NSWT='https://maps.six.nsw.gov.au/arcgis/rest/services/public/NSW_Imagery/MapServer/tile/';
+  const SAVE_PLAN=[[13,3000],[14,3000],[15,3000],[16,3000],[17,3000],[18,1000],[19,300]]; // zoom, radius (m)
+  let saving=null;
+  function tileUrls(lat,lon){
+    const out=[], k=111320;
+    SAVE_PLAN.forEach(([z,r])=>{ const n=2**z, tx=x=>Math.floor((x+180)/360*n), ty=y=>{ const a=y*Math.PI/180; return Math.floor((1-Math.log(Math.tan(a)+1/Math.cos(a))/Math.PI)/2*n); };
+      const dLa=r/k, dLo=r/(k*Math.cos(lat*Math.PI/180));
+      for(let x=tx(lon-dLo); x<=tx(lon+dLo); x++) for(let y=ty(lat+dLa); y<=ty(lat-dLa); y++) out.push(NSWT+z+'/'+y+'/'+x); });
+    return out;
+  }
+  function sstat(t){ const el=$('z_sstat'); if(!el) return; if(t!=null){ el.textContent=t; return; } const sv=lsGet('dg.tilesSaved',null); el.textContent=sv?'Saved for offline: NSW Imagery within 3 km of '+sv.lat.toFixed(4)+', '+sv.lon.toFixed(4)+' (detail within 300 m), '+sv.n+' tiles, '+new Date(sv.at).toLocaleDateString('en-AU',{day:'numeric',month:'short'})+'. Places you have viewed with signal are also kept.':'Places you view with signal are kept for offline use. To save the area around the incident in full, tap Save area for offline (about 30 MB, takes a minute or two).'; }
+  $('z_save').onclick=async()=>{
+    if(saving){ saving.stop=true; return; }
+    const at=st.loc||meLL; if(!at) return sstat('Place the incident (or allow location) first.');
+    if(!navigator.onLine) return sstat('Needs signal to save the area.');
+    if(!('caches' in window)) return sstat('This browser cannot save map imagery.');
+    try{ if(navigator.storage&&navigator.storage.persist) navigator.storage.persist(); }catch(e){}
+    const urls=tileUrls(at[0],at[1]), c=await caches.open('dg-tiles-v1'); let done=0, got=0, bad=0, bytes=0, i=0;
+    saving={stop:false}; const me=saving; $('z_save').textContent='Stop saving';
+    const one=async u=>{ try{ if(await c.match(u)){ got++; return; } const r=await fetch(u,{mode:'cors',credentials:'omit'}); if(!r.ok){ bad++; return; } const b=await r.clone().blob(); bytes+=b.size; await c.put(u,r); got++; }catch(e){ bad++; } };
+    const worker=async()=>{ while(!me.stop&&i<urls.length){ const u=urls[i++]; await one(u); done++; if(done%10===0||done===urls.length) sstat('Saving imagery: '+done+' of '+urls.length+' tiles ('+(bytes/1048576).toFixed(1)+' MB)…'); if(done>=20&&got===0){ me.stop=true; me.fail=true; } } };
+    await Promise.all([1,2,3,4,5,6].map(worker));
+    saving=null; if(!$('z_save')) return; $('z_save').textContent='Save area for offline';
+    if(me.fail) return sstat('The imagery server would not allow saving, or there is no signal. Places you view are still kept where possible.');
+    if(me.stop) return sstat('Stopped. '+got+' tiles saved so far ('+(bytes/1048576).toFixed(1)+' MB).');
+    lsSet('dg.tilesSaved',{lat:at[0],lon:at[1],at:Date.now(),n:got});
+    sstat(); if(bad) $('z_sstat').textContent+=' '+bad+' tiles were not available (e.g. outside NSW).';
+  };
+  sstat();
+  const placing=on=>{ V.querySelector('.xhair').hidden=!on; $('z_ptip').hidden=!on; $('z_set').hidden=!on; $('z_cancel').hidden=!on; $('z_place').hidden=on; ['z_here','z_me','z_save'].forEach(id=>$(id).hidden=on); };
   $('z_place').onclick=()=>{ if(!map) return; placing(true); if(st.loc) map.panTo(st.loc); };
   $('z_cancel').onclick=()=>placing(false);
   $('z_set').onclick=()=>{ if(!map) return; map.invalidateSize(false); const c=map.getCenter(); st.loc=[+c.lat.toFixed(6),+c.lng.toFixed(6)]; save(); placing(false); drawMap(lastR); locMoved(); };
@@ -1003,7 +1033,7 @@ function viewZones(){
     o+='<p class="small muted" style="margin:8px 0 0">Distances are ERG starting points: '+(isNight()?'night':'day')+(st.dbl?', doubled for a catastrophic release (ERG p. 289)':'')+'. Increase them if the wind is strong or gusty, in a valley or built-up area, or for a large or deliberate release.'+(useMap?'':' Shape is a diagram, not a map.')+'</p></div>';
     $('z_out').innerHTML=o;
   }
-  applyWx(); draw(); setView(); wstat(); autoWind(); const ro=new ResizeObserver(()=>{ if(!useMap) draw(); }); ro.observe($('zc').parentNode); viewCleanup=()=>{ ro.disconnect(); clearInterval(wxTick); window.removeEventListener('online',wxOnline); window.removeEventListener('offline',wstat); document.removeEventListener('visibilitychange',wxVis); if(map){ map.remove(); map=null; } if(watchId!=null){ navigator.geolocation.clearWatch(watchId); watchId=null; } };
+  applyWx(); draw(); setView(); wstat(); autoWind(); const ro=new ResizeObserver(()=>{ if(!useMap) draw(); }); ro.observe($('zc').parentNode); viewCleanup=()=>{ ro.disconnect(); if(saving) saving.stop=true; clearInterval(wxTick); window.removeEventListener('online',wxOnline); window.removeEventListener('offline',wstat); document.removeEventListener('visibilitychange',wxVis); if(map){ map.remove(); map=null; } if(watchId!=null){ navigator.geolocation.clearWatch(watchId); watchId=null; } };
 }
 
 // ----- Local contacts (GPS → NSW council), offline -----
