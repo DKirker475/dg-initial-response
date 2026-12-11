@@ -798,9 +798,9 @@ function viewZones(){
    '<div class="small muted" style="margin:10px 0 4px">Wind blowing FROM</div><div class="compass">'+DIRS.map((d,i)=>'<button data-k="wind" data-v="'+(i*45)+'">'+d+'</button>').join('')+'</div>'+
    '<div class="wstat" id="z_wstat" aria-live="polite"></div>'+
    '<div class="actions"><button id="z_wx">Update wind now</button><label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="z_dbl"> Catastrophic release (double)</label></div><div class="msg" id="z_msg"></div></div>'+
-   '<div class="seg" id="z_vw" role="group" aria-label="View"><button data-vw="d">Diagram</button><button data-vw="m">Satellite map</button></div>'+
+   
    '<div id="z_mapwrap" hidden><div class="actions" style="margin:8px 0"><button class="pri" id="z_place">Place incident</button><button class="pri" id="z_set" hidden>Set incident here</button><button id="z_cancel" hidden>Cancel</button><button id="z_here">Incident is where I am</button><button id="z_me">Show me</button><a class="btn" id="z_gmaps" target="_blank" rel="noopener">Open in Maps</a></div><div class="zmw"><div id="zm"></div><div class="zwind" id="z_wbadge" hidden></div><div class="xhair" aria-hidden="true" hidden></div><div class="zplace" id="z_ptip" hidden>Move the map so the crosshair is on the incident, then tap <b>Set incident here</b>.</div></div><div class="small muted" id="z_mmsg" style="margin-top:6px"></div><div class="small muted" id="z_tstat"></div></div>'+
-   '<div class="fig zfig" id="z_fig" style="margin-top:8px"><canvas id="zc"></canvas></div><div id="z_out"></div>';
+   '<div class="small muted" id="z_fmsg" hidden></div><div class="fig zfig" id="z_fig" style="margin-top:8px" hidden><canvas id="zc"></canvas></div><div id="z_out"></div>';
   const save=()=>lsSet('dg.zones',st);
   const isNight=()=>st.night!=null?st.night:(st.wx&&Date.now()-st.wx.got<3*3600e3&&st.wx.day!=null)?!st.wx.day:autoNight;
   $('z_dbl').checked=st.dbl; $('z_dbl').onchange=e=>{ st.dbl=e.target.checked; save(); draw(); };
@@ -900,11 +900,11 @@ function viewZones(){
     return out;
   }
   const fmD=m=>m>=1000?(m/1000).toFixed(m%1000?1:0)+' km':Math.round(m)+' m';
-  let map=null, lyr=null, lastR=null, fitKey='', gpsBusy=false, meLyr=null, meLL=null, watchId=null;
+  let useMap=true, map=null, lyr=null, lastR=null, fitKey='', gpsBusy=false, meLyr=null, meLL=null, watchId=null;
   const showMe=c=>{ meLL=[c.latitude,c.longitude]; if(!map) return; if(meLyr) map.removeLayer(meLyr); if(st.loc){ const el=$('z_mmsg'); if(el && /^Incident at/.test(el.textContent)) el.textContent='Incident at '+st.loc[0].toFixed(5)+', '+st.loc[1].toFixed(5)+' · '+fmD(map.distance(meLL,st.loc))+' from you. Tap Place incident to move it, or drag the white pin.'; } meLyr=L.layerGroup([L.circle(meLL,{radius:Math.min(c.accuracy||20,200),color:'#2b7cff',weight:1,fillOpacity:.12,interactive:false}),L.circleMarker(meLL,{radius:7,color:'#fff',weight:2,fillColor:'#2b7cff',fillOpacity:1}).bindTooltip('You')]).addTo(map); };
   async function drawMap(r){
     const msg=$('z_mmsg');
-    try{ await loadLeaflet(); }catch(e){ msg.textContent='Map not saved on this phone yet. Open the app once with signal.'; return; }
+    try{ await loadLeaflet(); }catch(e){ if(useMap){ useMap=false; setView(); draw(); } return; }
     if(!$('zm')) return;
     if(!map){
       map=L.map('zm').setView(st.loc||[-32.5,147.5], st.loc?15:6);
@@ -916,8 +916,8 @@ function viewZones(){
       const pick=bases[st.base]?st.base:'NSW Imagery'; bases[pick].addTo(map);
       L.control.layers(bases,null,{collapsed:true,position:'topright'}).addTo(map);
       const stat={}; let cur=pick, switched=false;
-      const showStat=()=>{ const x=stat[cur]||{ok:0,bad:0}; const el=$('z_tstat'); if(el) el.textContent='Imagery: '+cur+' · '+x.ok+' tiles loaded, '+x.bad+' failed'+(x.err?' ('+x.err+')':'')+'.'; };
-      const fallback=why=>{ if(switched||cur!=='NSW Imagery') return; switched=true; map.removeLayer(bases[cur]); cur='World imagery (Esri)'; bases[cur].addTo(map); $('z_mmsg').textContent='NSW Imagery '+why+', so the map switched to world imagery. Use the layer button (top right) to change.'; showStat(); };
+      const showStat=()=>{ const x=stat[cur]||{ok:0,bad:0}; const el=$('z_tstat'); if(el) el.textContent=!navigator.onLine?'No signal: imagery cannot load, so the zones are drawn on a plain background. They are still to scale.':'Imagery: '+cur+' · '+x.ok+' tiles loaded, '+x.bad+' failed'+(x.err?' ('+x.err+')':'')+'.'; };
+      const fallback=why=>{ if(switched||cur!=='NSW Imagery'||!navigator.onLine) return; switched=true; map.removeLayer(bases[cur]); cur='World imagery (Esri)'; bases[cur].addTo(map); $('z_mmsg').textContent='NSW Imagery '+why+', so the map switched to world imagery. Use the layer button (top right) to change.'; showStat(); };
       Object.entries(bases).forEach(([n,tl])=>{
         stat[n]={ok:0,bad:0};
         tl.on('tileload',()=>{ stat[n].ok++; showStat(); });
@@ -958,10 +958,9 @@ function viewZones(){
     zl('HOT',st.hot,'#ff6b6b'); if(warm>st.hot) zl('WARM',warm,'#ffd400'); zl('COLD',warm+Math.max(15,warm*0.35),'#cfd8e3'); if(st.excl) zl('EXCLUSION',st.excl,'#ffffff');
     L.marker(st.loc,{draggable:true,keyboard:false,icon:L.divIcon({className:'zpin',iconSize:[26,26]})}).addTo(lyr).on('dragend',e=>{ const p=e.target.getLatLng(); st.loc=[+p.lat.toFixed(6),+p.lng.toFixed(6)]; save(); drawMap(lastR); locMoved(); });
     const key=(fitKey?'':st.loc.join())+'|'+r.iso+'|'+r.paz+'|'+st.wind+'|'+st.hot+'|'+warm;
-    if(key!==fitKey){ fitKey=key; const b=big?big.getBounds():L.latLng(st.loc).toBounds(100); if(paz) b.extend(paz.getBounds()); if(icpLL) b.extend(icpLL); map.fitBounds(b,{padding:[20,20],maxZoom:19}); }
+    if(key!==fitKey){ fitKey=key; const b=big?big.getBounds():L.latLng(st.loc).toBounds(100); if(paz) b.extend(paz.getBounds()); if(icpLL) b.extend(icpLL); map.fitBounds(b,{padding:[20,20],maxZoom:19,animate:false}); }
   }
-  const setView=()=>{ const m=st.vw==='m'; $('z_mapwrap').hidden=!m; $('z_fig').hidden=m; $('z_vw').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.vw===(m?'m':'d'))); if(m){ drawMap(lastR||calc()).then(()=>{ if(map) map.invalidateSize(); }); } };
-  $('z_vw').querySelectorAll('button').forEach(b=>b.onclick=()=>{ st.vw=b.dataset.vw; save(); setView(); });
+  const setView=()=>{ const m=useMap; $('z_mapwrap').hidden=!m; $('z_fig').hidden=m; const fm=$('z_fmsg'); fm.hidden=m; fm.textContent=m?'':'The map is not saved on this phone yet (open the app once with signal), so the zones are shown as a diagram.'; if(m){ drawMap(lastR||calc()).then(()=>{ if(map) map.invalidateSize(); }); } };
   $('z_here').onclick=async()=>{ const m=$('z_mmsg'); m.textContent='Getting GPS…'; try{ const c=await getPos(); showMe(c); st.loc=[+c.latitude.toFixed(6),+c.longitude.toFixed(6)]; save(); if(map) map.setView(st.loc,Math.max(map.getZoom(),16)); drawMap(lastR); locMoved(); }catch(e){ m.textContent=e.message; } };
   $('z_me').onclick=()=>{ if(map&&meLL) map.setView(meLL,Math.max(map.getZoom(),16)); else $('z_mmsg').textContent='Waiting for GPS…'; };
   const placing=on=>{ V.querySelector('.xhair').hidden=!on; $('z_ptip').hidden=!on; $('z_set').hidden=!on; $('z_cancel').hidden=!on; $('z_place').hidden=on; ['z_here','z_me'].forEach(id=>$(id).hidden=on); };
@@ -970,7 +969,7 @@ function viewZones(){
   $('z_set').onclick=()=>{ if(!map) return; map.invalidateSize(false); const c=map.getCenter(); st.loc=[+c.lat.toFixed(6),+c.lng.toFixed(6)]; save(); placing(false); drawMap(lastR); locMoved(); };
   function draw(){
     V.querySelectorAll('[data-k]').forEach(b=>{ const k=b.dataset.k,v=b.dataset.v; const on=(k==='spill'&&st.spill===v)||(k==='fire'&&(st.fire?'1':'0')===v)||(k==='night'&&(isNight()?'1':'0')===v)||(k==='wind'&&st.wind!=null&&+v===Math.round(st.wind/45)%8*45); b.setAttribute('aria-pressed',on); });
-    const r=calc(); lastR=r; if(st.vw==='m') drawMap(r); wstat();
+    const r=calc(); lastR=r; if(useMap) drawMap(r); wstat();
     $('z_who').innerHTML=r.ents.length?esc(r.ents.map(e=>e.name).slice(0,3).join('; '))+' · Guide '+esc([...new Set(r.ents.map(e=>e.guide))].join('/'))+(D.t1[st.un]?' <span class="tag tih">TIH</span>':'')+t2Box(st.un):(st.un.length===4?'<span class="muted">UN '+esc(st.un)+' not in ERG 2024.</span>':'<span class="muted">Enter a UN number, or leave blank for the Hot Zone only.</span>');
     $('z_t3').innerHTML=r.t3?'<label class="small muted" style="display:block;margin-top:8px">Container (Table 3)<select id="z_cont">'+r.t3.rows.map((x,i)=>'<option value="'+i+'"'+(i===st.cont?' selected':'')+'>'+esc(x[0])+'</option>').join('')+'</select></label><div class="seg"><button data-s="low">Wind &lt;10 km/h</button><button data-s="mod">10–20</button><button data-s="high">&gt;20</button></div>':'';
     if(r.t3){ $('z_cont').onchange=e=>{ st.cont=+e.target.value; save(); draw(); }; $('z_t3').querySelectorAll('[data-s]').forEach(b=>{ b.setAttribute('aria-pressed',b.dataset.s===st.spd); b.onclick=()=>{ st.spd=b.dataset.s; st.spdHand=true; save(); draw(); }; }); }
@@ -1001,10 +1000,10 @@ function viewZones(){
     if(r.iso) o+=row('#f28c00','Initial isolation, all directions',fm(r.iso),r.isoWhy);
     r.ring.forEach(x=>o+=row('#7a4bb3',x[1],fm(x[0]),x[2]));
     if(r.paz) o+=row(r.pazGuide?'#7a4bb3':'#0d7a5f',r.pazGuide?'Consider evacuation downwind':'Protective action zone, downwind',fm(r.paz)+(hasWind?'':' (pick the wind to draw it)'),r.pazWhy+(r.pazGuide?'':'. Drawn as a square whose length and width equal the downwind distance (ERG p. 288).'));
-    o+='<p class="small muted" style="margin:8px 0 0">Distances are ERG starting points: '+(isNight()?'night':'day')+(st.dbl?', doubled for a catastrophic release (ERG p. 289)':'')+'. Increase them if the wind is strong or gusty, in a valley or built-up area, or for a large or deliberate release. Shape is a diagram, not a map.</p></div>';
+    o+='<p class="small muted" style="margin:8px 0 0">Distances are ERG starting points: '+(isNight()?'night':'day')+(st.dbl?', doubled for a catastrophic release (ERG p. 289)':'')+'. Increase them if the wind is strong or gusty, in a valley or built-up area, or for a large or deliberate release.'+(useMap?'':' Shape is a diagram, not a map.')+'</p></div>';
     $('z_out').innerHTML=o;
   }
-  applyWx(); draw(); setView(); wstat(); autoWind(); const ro=new ResizeObserver(()=>{ if(st.vw!=='m') draw(); }); ro.observe($('zc').parentNode); viewCleanup=()=>{ ro.disconnect(); clearInterval(wxTick); window.removeEventListener('online',wxOnline); window.removeEventListener('offline',wstat); document.removeEventListener('visibilitychange',wxVis); if(map){ map.remove(); map=null; } if(watchId!=null){ navigator.geolocation.clearWatch(watchId); watchId=null; } };
+  applyWx(); draw(); setView(); wstat(); autoWind(); const ro=new ResizeObserver(()=>{ if(!useMap) draw(); }); ro.observe($('zc').parentNode); viewCleanup=()=>{ ro.disconnect(); clearInterval(wxTick); window.removeEventListener('online',wxOnline); window.removeEventListener('offline',wstat); document.removeEventListener('visibilitychange',wxVis); if(map){ map.remove(); map=null; } if(watchId!=null){ navigator.geolocation.clearWatch(watchId); watchId=null; } };
 }
 
 // ----- Local contacts (GPS → NSW council), offline -----
