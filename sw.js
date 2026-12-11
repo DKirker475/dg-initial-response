@@ -1,5 +1,5 @@
 // DG Initial Response service worker. Version changes whenever index.html or local/nsw.json changes.
-const CACHE='dg-ab0b6671da';
+const CACHE='dg-de9e20aca5';
 // Scanner (Tesseract OCR) files live in their own cache so app updates don't re-download ~7 MB.
 const OCR_CACHE='dg-ocr-v7';
 // Map tiles you have viewed or saved (NSW Imagery, OpenStreetMap) so the satellite map works with no signal. Esri tiles are not kept (their terms forbid it).
